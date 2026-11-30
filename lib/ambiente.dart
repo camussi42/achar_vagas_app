@@ -51,6 +51,7 @@ class AmbienteApp {
     required this.localizacao,
     required this.relatos,
     required this.trechos,
+    this.presencas = const PresencasMemoria(),
     required this.presencas,
     this.motivoSemFirebase,
     this.rota = const RotaUrlLauncher(),
@@ -96,10 +97,11 @@ class AmbienteApp {
         localizacao: const LocalizacaoGeolocator(),
         relatos: RelatosMemoria(),
         trechos: TrechosMemoria(trechosDemoGerado.map(Trecho.fromMap)),
+        presencas: const PresencasMemoria(),
         presencas: PresencasMemoria(),
       );
 
-  /// Modo Firebase: relatos e trechos ao vivo no Firestore.
+  /// Modo Firebase: relatos, trechos e presencas ao vivo no Firestore.
   factory AmbienteApp.firebase({required String uid}) => AmbienteApp(
         usandoFirebase: true,
         uid: uid,

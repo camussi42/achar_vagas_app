@@ -68,6 +68,7 @@ class RelatosFirestore implements RelatosRepository {
         'geohashConsulta': relato.geohashConsulta,
       },
       'precisaoM': relato.precisaoM,
+      'quantidadeVagas': relato.quantidadeVagas,
       // Resolvido no servidor: as regras exigem criadoEm == request.time.
       'criadoEm': FieldValue.serverTimestamp(),
       // alvo do TTL; as regras aceitam +/- 1 min do horario do servidor.
@@ -82,6 +83,7 @@ class RelatosFirestore implements RelatosRepository {
       geohash: relato.geohash,
       geohashConsulta: relato.geohashConsulta,
       precisaoM: relato.precisaoM,
+      quantidadeVagas: relato.quantidadeVagas,
       criadoEm: relato.criadoEm,
     );
   }
@@ -222,6 +224,7 @@ Relato _relatoDeFirestore(String id, Map<String, dynamic> dados) {
     geohash: geo['geohash'] as String,
     geohashConsulta: geo['geohashConsulta'] as String,
     precisaoM: (dados['precisaoM'] as num?)?.toDouble(),
+    quantidadeVagas: (dados['quantidadeVagas'] as num?)?.toInt(),
     criadoEm: criadoEm is Timestamp ? criadoEm.toDate() : DateTime.now().toUtc(),
   );
 }
