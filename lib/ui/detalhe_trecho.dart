@@ -128,7 +128,7 @@ class DetalheTrecho extends StatelessWidget {
                   key: chaveBotaoIrAteTrecho,
                   onPressed: () {
                     Navigator.of(context).pop();
-                    onIrAteAqui!();
+                    onIrAteAqui();
                   },
                   icon: const Icon(Icons.directions),
                   label: const Text('Ir até aqui'),

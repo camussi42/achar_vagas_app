@@ -39,7 +39,7 @@ class TrechoResolverCascata implements TrechoResolver {
       try {
         final trecho = await resolvedor.resolver(ponto);
         if (trecho != null) return trecho;
-      } catch (_) {
+      } on Exception catch (_) {
         // Sem chave/API/rede: segue para o proximo resolvedor.
         continue;
       }
