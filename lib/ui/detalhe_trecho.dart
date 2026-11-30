@@ -138,6 +138,7 @@ class DetalheTrecho extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: () {
                     Navigator.of(context).pop();
+                    // ignore: unawaited_futures
                     _abrirRota(context);
                   },
                   icon: const Icon(Icons.directions),
