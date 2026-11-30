@@ -45,7 +45,7 @@ class TrechosFirestore implements TrechosRepository {
     );
     final snapshot = await _firestore
         .collection(colecao)
-        .where('geohash', whereIn: celulas)
+        .where('geohashConsulta', whereIn: celulas)
         .limit(limite)
         .get();
 

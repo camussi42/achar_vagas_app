@@ -22,6 +22,9 @@ const double zoomMaximoMapa = 19;
 /// Raio (m) dos relatos observados para pintar o mapa.
 const double raioRelatosMapaM = 1200;
 
+/// Raio (m) da consulta de presencas de outros usuarios no mapa (issue #50).
+const double raioPresencasMapaM = 1200;
+
 /// Raio (m) da consulta de trechos canonicos que fornecem a geometria.
 const double raioTrechosMapaM = 1200;
 

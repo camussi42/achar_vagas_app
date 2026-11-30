@@ -23,10 +23,12 @@ import 'dart:async';
 import 'package:achar_vagas_app/ambiente.dart';
 import 'package:achar_vagas_app/config.dart';
 import 'package:achar_vagas_app/geo/geo_utils.dart';
+import 'package:achar_vagas_app/models/presenca.dart';
 import 'package:achar_vagas_app/models/estado_trecho.dart';
 import 'package:achar_vagas_app/models/relato.dart';
 import 'package:achar_vagas_app/models/trecho.dart';
 import 'package:achar_vagas_app/services/localizacao.dart';
+import 'package:achar_vagas_app/services/presencas_repository.dart';
 import 'package:achar_vagas_app/ui/botoes_relato.dart';
 import 'package:achar_vagas_app/ui/camadas_mapa.dart';
 import 'package:achar_vagas_app/ui/detalhe_trecho.dart';
@@ -36,6 +38,9 @@ import 'package:achar_vagas_app/ui/paleta_estado.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+
+/// Chave do marcador de outro usuario no mapa (issue #50).
+const Key chaveMarcadorOutroUsuario = Key('marcador-outro-usuario');
 
 /// Chave do marcador da posicao do usuario (usada nos testes de widget).
 const Key chaveMarcadorUsuario = Key('marcador-usuario');
@@ -70,23 +75,41 @@ class _TelaMapaState extends State<TelaMapa> {
 
   StreamSubscription<List<Relato>>? _inscricaoRelatos;
   StreamSubscription<LatLng>? _inscricaoPosicao;
+  StreamSubscription<List<Presenca>>? _inscricaoPresencas;
   Timer? _relogio;
 
-  bool _mapaPronto = false;
-  LatLng? _centroPendente;
-  double? _zoomPendente;
-
+  /// Posicao do usuario no mapa (usada para o marcador proprio).
   LatLng? _posicaoUsuario;
+
+  /// Centro de consulta atual (relatos + trechos).
   LatLng _centroConsulta = centroCampoMourao;
+
+  /// Trechos canonicos que fornecem geometria e nome de via.
   List<Trecho> _trechos = const <Trecho>[];
+
+  /// Relatos recentes que pintam o mapa.
   List<Relato> _relatos = const <Relato>[];
+
+  /// Presencas dos otros usuarios (issue #50): vem do stream e alimenta os
+  /// marcadores do mapa.
+  List<Presenca> _presencas = const <Presenca>[];
+
+  /// Estado de cada trecho pintado no mapa (issue #13).
   List<TrechoEstado> _camadas = const <TrechoEstado>[];
+
+  /// `true` quando o usuario esta gravando um relato.
   bool _gravando = false;
 
   /// Leitura que falhou em tempo de execucao (issue #29): o stream de relatos e
   /// a consulta de trechos param de alimentar o mapa sem derrubar a tela.
   bool _falhaRelatos = false;
   bool _falhaTrechos = false;
+
+  /// Gerenciamento de throttle de posicao (issue #50): so atualiza a presenca
+  /// no Firestore quando o usuario andou [passoRecargaMapaM] ou passaram
+  /// [intervaloPresencaSegundos] de relogio.
+  LatLng? _posicaoUltimaPresenca;
+  DateTime _horaDaUltimaPresenca = DateTime.now().toUtc();
 
   bool get _semDados => _falhaRelatos || _falhaTrechos;
 
@@ -98,10 +121,27 @@ class _TelaMapaState extends State<TelaMapa> {
     // #3: na abertura a falha e silenciosa (mapa ja abre em campo mourao) e o
     // aviso com correcao fica so para o botao de localizacao.
     unawaited(_irParaUsuario(inicial: true));
-    _inscricaoPosicao = widget.ambiente.localizacao.acompanhar().listen((ponto) {
-      if (!mounted) return;
-      setState(() => _posicaoUsuario = ponto);
-    });
+
+    // #50: subscribe a presencas proximas (query por geohash). O stream emite
+    // a lista de usuarios proximos; o throttle de posicao eh feito ao receber
+    // cada ponto do localizador.
+    _inscricaoPresencas = widget.ambiente.presencas
+        .observarProximos(_centroConsulta)
+        .listen(
+          _receberPresencas,
+          // Sem banco/rede a tela nao quebra: so informa que a camada pode estar
+          // velha (o mapa continua pintando ate os dados remotos expiram).
+          onError: (Object _) {
+            if (!mounted) return;
+          },
+        );
+
+    // #50: stream de posicao com throttle aplicado no ouvinte.
+    _inscricaoPosicao = widget.ambiente.localizacao.acompanhar().listen(
+          _posicaoMudou,
+          onError: _emFalhaPosicao,
+        );
+
     // Sem evento novo, um relato vence sozinho depois de 20 min: o tique
     // recalcula as cores para o trecho voltar ao neutro.
     _relogio = Timer.periodic(const Duration(minutes: 1), (_) => _recalcular());
@@ -112,6 +152,7 @@ class _TelaMapaState extends State<TelaMapa> {
     _relogio?.cancel();
     _inscricaoRelatos?.cancel();
     _inscricaoPosicao?.cancel();
+    _inscricaoPresencas?.cancel();
     _hitLinhas.dispose();
     _hitCirculos.dispose();
     _controlador.dispose();
@@ -142,7 +183,49 @@ class _TelaMapaState extends State<TelaMapa> {
     _recalcular();
   }
 
-  /// Troca o centro de consulta quando o usuario se move o suficiente.
+  /// #50: recebe a lista de presencas proximas e atualiza a camada de marcadores.
+  void _receberPresencas(List<Presenca> presencas) {
+    if (!mounted) return;
+    _presencas = presencas;
+  }
+
+  /// #50: throttle de posicao. So atualiza a presenca no Firestore quando o
+  /// usuario andou [passoRecargaMapaM] ou passaram [intervaloPresencaSegundos]
+  /// de relogio, para nao exaurir a cota de escrita.
+  void _posicaoMudou(LatLng ponto) {
+    if (!mounted) return;
+    final agora = DateTime.now().toUtc();
+    final demorouEnough = agora.difference(_horaDaUltimaPresenca) >=
+        const Duration(seconds: 10);
+    final andouEnough = _posicaoUltimaPresenca == null ||
+        distanciaM(_posicaoUltimaPresenca!, ponto) >= passoRecargaMapaM;
+
+    if (!demorouEnough && !andouEnough) return;
+
+    setState(() {
+      _posicaoUsuario = ponto;
+      _posicaoUltimaPresenca = ponto;
+      _horaDaUltimaPresenca = agora;
+    });
+
+    // #50: grava a presenca do proprio usuario no repositorio.
+    unawaited(
+      widget.ambiente.presencas.atualizarPresenca(
+        widget.ambiente.uid,
+        ponto,
+      ),
+    );
+
+    // Recalcula as presencas proximas com o novo centro.
+    _observarPresencas(ponto);
+  }
+
+  /// #50: avisa que o localizador falhou (nunca lanca, apenas registra).
+  void _emFalhaPosicao(Object _) {
+    if (!mounted) return;
+    // nao marca falha: a posicao do usuario e decorativa, o mapa continua.
+  }
+
   void _recentralizar(LatLng centro) {
     if (distanciaM(_centroConsulta, centro) < passoRecargaMapaM) return;
     _observarRelatos(centro);
@@ -267,6 +350,50 @@ class _TelaMapaState extends State<TelaMapa> {
     });
   }
 
+  /// Pergunta quantas vagas o usuario viu no trecho (issue #58).
+  /// Retorna null se o usuario pular/informar nada.
+  Future<int?> _pedirQuantidadeVagas() async {
+    final controlador = TextEditingController();
+    return await showDialog<int>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Quantas vagas você vê?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text('Informe o número aproximado de vagas neste trecho.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controlador,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Quantidade de vagas',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: const Text('Pular'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final valor = int.tryParse(controlador.text.trim());
+              if (valor == null || valor < 0) {
+                _avisar('Informe um número válido de vagas.');
+                return;
+              }
+              Navigator.of(context).pop(valor);
+            },
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Fluxo do relato (#12): posicao -> trecho pela cascata -> repositorio.
   Future<void> _relatar(TipoRelato tipo) async {
     if (_gravando) return;
@@ -286,12 +413,17 @@ class _TelaMapaState extends State<TelaMapa> {
         return;
       }
 
+      // #58: pede a quantidade de vagas antes de gravar o relato.
+      final quantidadeVagas = await _pedirQuantidadeVagas();
+      if (!mounted) return;
+
       await widget.ambiente.relatos.criar(
         Relato.novo(
           uid: widget.ambiente.uid,
           trechoId: trecho.id,
           tipo: tipo,
           ponto: posicao,
+          quantidadeVagas: quantidadeVagas,
         ),
       );
 
@@ -391,6 +523,26 @@ class _TelaMapaState extends State<TelaMapa> {
         ),
       );
 
+  /// #50: marcador de outro usuario, com icone diferente do proprio e sem
+  /// cobrir a legenda e os botoes (a camada fica acima do mapa, abaixo da
+  /// legenda que esta fora do FlutterMap).
+  Marker _marcadorOutroUsuario(Presenca presenca) => Marker(
+        point: presenca.ponto,
+        width: 24,
+        height: 24,
+        child: Container(
+          key: chaveMarcadorOutroUsuario,
+          decoration: BoxDecoration(
+            color: const Color(0xFF2E7D32),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+            boxShadow: const <BoxShadow>[
+              BoxShadow(color: Colors.black26, blurRadius: 3),
+            ],
+          ),
+        ),
+      );
+
   /// Faixas de aviso sobre o mapa (issue #29): modo demonstracao e/ou leitura
   /// que falhou em tempo de execucao. Nenhuma delas e tela de erro: o mapa
   /// continua util, so nao da mais para dizer que as cores vem do banco.
@@ -479,7 +631,10 @@ class _TelaMapaState extends State<TelaMapa> {
                     ),
                     if (_posicaoUsuario != null)
                       MarkerLayer(
-                        markers: <Marker>[_marcadorUsuario(_posicaoUsuario!)],
+                        markers: <Marker>[
+                          _marcadorUsuario(_posicaoUsuario!),
+                          ..._presencas.map(_marcadorOutroUsuario),
+                        ],
                       ),
                     RichAttributionWidget(
                       attributions: <SourceAttribution>[

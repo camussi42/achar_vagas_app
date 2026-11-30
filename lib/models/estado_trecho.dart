@@ -35,6 +35,8 @@ class ResumoEstado {
     this.lotados = 0,
     this.saindo = 0,
     this.atualizadoEm,
+    this.quantidadeVagasTotal = 0,
+    this.relatosComQuantidadeVagas = 0,
   });
 
   const ResumoEstado.desconhecido() : this(estado: EstadoTrecho.desconhecido);
@@ -45,6 +47,19 @@ class ResumoEstado {
   final int lotados;
   final int saindo;
   final DateTime? atualizadoEm;
+
+  /// Soma das quantidades de vagas informadas pelos usuarios neste trecho.
+  final int quantidadeVagasTotal;
+
+  /// Numero de relatos que informaram quantidade de vagas.
+  final int relatosComQuantidadeVagas;
+
+  /// Media aproximada de vagas, arredondada para inteiro.
+  /// Retorna null quando nenhum relato informou quantidade.
+  int? get mediaVagas {
+    if (relatosComQuantidadeVagas == 0) return null;
+    return (quantidadeVagasTotal / relatosComQuantidadeVagas).round();
+  }
 
   bool get temRelato => total > 0;
 
@@ -64,6 +79,13 @@ ResumoEstado resumoDe(Iterable<Relato> relatos) {
     });
   final maisRecente = ordenados.first;
 
+  final quantidadeVagasTotal = lista
+      .where((r) => r.quantidadeVagas != null)
+      .fold<int>(0, (soma, r) => soma + (r.quantidadeVagas ?? 0));
+
+  final relatosComQuantidadeVagas =
+      lista.where((r) => r.quantidadeVagas != null).length;
+
   return ResumoEstado(
     estado: switch (maisRecente.tipo) {
       TipoRelato.vaga => EstadoTrecho.vaga,
@@ -75,6 +97,8 @@ ResumoEstado resumoDe(Iterable<Relato> relatos) {
     lotados: lista.where((r) => r.tipo == TipoRelato.lotado).length,
     saindo: lista.where((r) => r.tipo == TipoRelato.saindo).length,
     atualizadoEm: maisRecente.criadoEm,
+    quantidadeVagasTotal: quantidadeVagasTotal,
+    relatosComQuantidadeVagas: relatosComQuantidadeVagas,
   );
 }
 

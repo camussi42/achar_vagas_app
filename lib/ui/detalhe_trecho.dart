@@ -115,6 +115,14 @@ class DetalheTrecho extends StatelessWidget {
                 '${resumo.saindo} liberando',
                 style: tema.textTheme.bodySmall,
               ),
+              if (resumo.mediaVagas != null) ...<Widget>[
+                const SizedBox(height: 4),
+                Text(
+                  'Media aproximada: ${resumo.mediaVagas} vagas '
+                  '(${resumo.relatosComQuantidadeVagas} relato(s) informaram)',
+                  style: tema.textTheme.bodySmall,
+                ),
+              ],
               const SizedBox(height: 4),
               Text(
                 'Relato mais recente: '

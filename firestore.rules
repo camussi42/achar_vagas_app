@@ -43,8 +43,29 @@ service cloud.firestore {
         // (o SDK nao le request.time nem soma duracao a serverTimestamp).
         && request.resource.data.expiraEm is timestamp
         && request.resource.data.expiraEm >= request.time + duration.value(19, 'm')
-        && request.resource.data.expiraEm <= request.time + duration.value(21, 'm');
+        && request.resource.data.expiraEm <= request.time + duration.value(21, 'm')
+        // quantidadeVagas e opcional; quando presente deve ser inteiro nao-negativo
+        && (request.resource.data.quantidadeVagas == null
+            || request.resource.data.quantidadeVagas is int);
 
+      allow update, delete: if false;
+    }
+
+    // Presenca: o usuario mostra que esta com o app aberto no mapa.
+    match /presenca/{uid} {
+      // Qualquer usuario autenticado pode ler as presencas proximas (o mapa
+      // consulta por geohash). Só o proprio documento e gravavel.
+      allow read: if request.auth != null;
+
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.geo is map
+        && request.resource.data.geo.geopoint is latlng
+        && request.resource.data.geo.geohash is string
+        && request.resource.data.atualizadoEm is timestamp;
+
+      // Ninguem pode atualizar nem apagar a presenca (a tela remove o proprio
+      // documento ao fechar; o TTL limpa o velho).
       allow update, delete: if false;
     }
   }

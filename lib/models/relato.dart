@@ -50,9 +50,12 @@ class Relato {
     required this.criadoEm,
     this.id,
     this.precisaoM,
+    this.quantidadeVagas,
   });
 
   /// Monta o relato calculando os geohashes do ponto informado.
+  /// [quantidadeVagas] e opcional: so preenchido quando o usuario informa
+  /// quantas vagas ve no trecho (issue #58).
   factory Relato.novo({
     required String uid,
     required TrechoId trechoId,
@@ -60,6 +63,7 @@ class Relato {
     required LatLng ponto,
     double? precisaoM,
     DateTime? criadoEm,
+    int? quantidadeVagas,
   }) =>
       Relato(
         uid: uid,
@@ -77,6 +81,7 @@ class Relato {
           precisao: precisaoGeohashConsulta,
         ),
         precisaoM: precisaoM,
+        quantidadeVagas: quantidadeVagas,
         criadoEm: criadoEm ?? DateTime.now().toUtc(),
       );
 
@@ -93,6 +98,12 @@ class Relato {
   final String geohashConsulta;
 
   final double? precisaoM;
+
+  /// Quantidade de vagas que o usuario reportou ver no trecho.
+  /// Nulo quando o usuario nao informou (ex.: relatos antigos ou tipo
+  /// diferente de "vaga").
+  final int? quantidadeVagas;
+
   final DateTime criadoEm;
 
   /// [criadoEm] mais [validadeRelatoPadrao]: valor gravado em `expiraEm` (TTL).
@@ -110,6 +121,7 @@ class Relato {
         'geohash': geohash,
         'geohashConsulta': geohashConsulta,
         'precisaoM': precisaoM,
+        'quantidadeVagas': quantidadeVagas,
         'criadoEm': criadoEm.toUtc().toIso8601String(),
       };
 
@@ -132,6 +144,7 @@ class Relato {
       geohashConsulta: (map['geohashConsulta'] as String?) ??
           (map['geohash'] as String).substring(0, precisaoGeohashConsulta),
       precisaoM: (map['precisaoM'] as num?)?.toDouble(),
+      quantidadeVagas: (map['quantidadeVagas'] as num?)?.toInt(),
       criadoEm: criadoEm is String
           ? DateTime.parse(criadoEm)
           : (criadoEm as DateTime),
