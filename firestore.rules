@@ -45,8 +45,10 @@ service cloud.firestore {
         && request.resource.data.expiraEm >= request.time + duration.value(19, 'm')
         && request.resource.data.expiraEm <= request.time + duration.value(21, 'm')
         // quantidadeVagas e opcional; quando presente deve ser inteiro nao-negativo
-        && (request.resource.data.quantidadeVagas == null
-            || request.resource.data.quantidadeVagas is int);
+        // (`get` com padrao: sem o campo, `data.quantidadeVagas` e erro e nao null)
+        && (request.resource.data.get('quantidadeVagas', null) == null
+            || (request.resource.data.quantidadeVagas is int
+                && request.resource.data.quantidadeVagas >= 0));
 
       allow update, delete: if false;
     }
