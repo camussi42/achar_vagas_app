@@ -6,15 +6,15 @@ import 'package:flutter_map/flutter_map.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final boot = await bootstrapFirebase();
+  final boot = await bootstrapBackend();
   runApp(
     AcharVagasApp(
-      ambiente: boot.usingFirebase
-          ? AmbienteApp.firebase(uid: boot.uid)
+      ambiente: boot.usandoBackend
+          ? AmbienteApp.supabase(uid: boot.uid)
           // O motivo vem do bootstrap: a faixa do topo do mapa mostra ele (#29).
           : AmbienteApp.demonstracao(
-              motivo: boot.motivoSemFirebase ??
-                  MotivoSemFirebase.naoConfigurado,
+              motivo: boot.motivoSemBackend ??
+                  MotivoSemBackend.naoConfigurado,
             ),
     ),
   );

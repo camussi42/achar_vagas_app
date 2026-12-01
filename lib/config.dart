@@ -28,7 +28,7 @@ const double raioPresencasMapaM = 1200;
 /// Raio (m) da consulta de trechos canonicos que fornecem a geometria.
 const double raioTrechosMapaM = 1200;
 
-/// Limite de trechos por consulta (o `whereIn` do Firestore aceita no maximo
+/// Limite de trechos por consulta (a lista do filtro `in` do Supabase fica curta, como era o limite de
 /// 30 celulas de geohash, mas o limite aqui e do numero de documentos).
 const int limiteTrechosMapa = 200;
 

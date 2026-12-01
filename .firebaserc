@@ -1,8 +1,0 @@
-{
-  "projects": {
-    "default": "demo-achar-vagas",
-    "producao": "achar-vagas"
-  },
-  "targets": {},
-  "etags": {}
-}

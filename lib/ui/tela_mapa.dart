@@ -13,7 +13,7 @@
 ///       demonstracao, com o motivo que o bootstrap registrou) e quando a
 ///       leitura dos relatos ou dos trechos falha em tempo de execucao.
 ///
-/// A tela nao fala com Firebase nem com `geolocator` diretamente: recebe um
+/// A tela nao fala com o Supabase nem com `geolocator` diretamente: recebe um
 /// [AmbienteApp], o que permite rodar em modo demonstracao e testar com
 /// posicao fixa.
 library;
@@ -408,7 +408,7 @@ class _TelaMapaState extends State<TelaMapa> {
       setState(() => _posicaoUsuario = posicao);
       _avisar('${tipo.rotulo} registrado em ${_rotuloTrecho(trecho)}');
     } catch (_) {
-      // Regras do Firestore, rede ou base fora do ar: o usuario precisa saber.
+      // Politicas do banco, rede ou base fora do ar: o usuario precisa saber.
       _avisar('Não foi possível registrar o relato.');
     } finally {
       if (mounted) setState(() => _gravando = false);
@@ -523,7 +523,7 @@ class _TelaMapaState extends State<TelaMapa> {
   /// que falhou em tempo de execucao. Nenhuma delas e tela de erro: o mapa
   /// continua util, so nao da mais para dizer que as cores vem do banco.
   Widget? _faixas() {
-    final demonstracao = !widget.ambiente.usandoFirebase;
+    final demonstracao = !widget.ambiente.usandoBackend;
     if (!demonstracao && !_semDados) return null;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -531,8 +531,8 @@ class _TelaMapaState extends State<TelaMapa> {
       children: <Widget>[
         if (demonstracao)
           FaixaAviso.demonstracao(
-            motivo: widget.ambiente.motivoSemFirebase ??
-                MotivoSemFirebase.naoConfigurado,
+            motivo: widget.ambiente.motivoSemBackend ??
+                MotivoSemBackend.naoConfigurado,
           ),
         if (demonstracao && _semDados) const SizedBox(height: 4),
         if (_semDados) FaixaAviso.semDados(),

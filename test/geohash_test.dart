@@ -10,7 +10,7 @@ import 'package:latlong2/latlong.dart';
 /// `docs/adr/0001-identidade-de-trecho.md`.
 ///
 /// Se algum destes testes falhar, a codificacao/vizinhanca esta errada e as
-/// consultas por proximidade no Firestore passariam a perder relatos.
+/// consultas por proximidade no banco passariam a perder relatos.
 void main() {
   const centroCampoMourao = LatLng(-24.0430793, -52.3772141);
 

@@ -9,8 +9,8 @@ por uma implementacao independente (`pygeohash`). Se Python e Dart divergirem, o
 indice gravado pela pipeline deixa de casar com a consulta do app.
 
 Alem do geohash, aqui ficam os **testes de contrato**: o padrao do `trechoId`
-tem que ser o mesmo no app (`lib/geo/trecho_id.dart`), nas regras do Firestore
-(`firestore.rules`) e na pipeline (`trechos.PADRAO_TRECHO_ID`).
+tem que ser o mesmo no app (`lib/geo/trecho_id.dart`), no banco (migracao em
+`supabase/migrations/`) e na pipeline (`trechos.PADRAO_TRECHO_ID`).
 """
 
 from __future__ import annotations
@@ -23,14 +23,22 @@ from pathlib import Path
 
 import export_trechos
 import geohash
-import semear_firestore
+import semear_supabase
 import trechos
 
 #: Raiz do repositorio (test_pipeline.py -> tools/pipeline -> tools -> repo).
 RAIZ = Path(__file__).resolve().parents[2]
 
-#: Mesmo padrao de `firestore.rules` / `lib/geo/trecho_id.dart` (fonte unica).
+#: Mesmo padrao da migracao / `lib/geo/trecho_id.dart` (fonte unica).
 PADRAO_TRECHO_ID = trechos.PADRAO_TRECHO_ID
+
+
+def ler_migracoes() -> str:
+    """Todo o SQL de `supabase/migrations/`, na ordem em que o banco aplica."""
+    pasta = RAIZ / "supabase" / "migrations"
+    arquivos = sorted(pasta.glob("*.sql"))
+    assert arquivos, "nenhuma migracao em supabase/migrations"
+    return "\n".join(a.read_text(encoding="utf-8") for a in arquivos)
 
 
 def extrair_padrao_do_app() -> str:
@@ -43,25 +51,25 @@ def extrair_padrao_do_app() -> str:
     return "".join(partes)
 
 
-def extrair_padrao_das_rules() -> str:
-    """Le o texto literal passado para `matches()` em firestore.rules."""
-    fonte = (RAIZ / "firestore.rules").read_text(encoding="utf-8")
+def extrair_padrao_do_banco() -> str:
+    """Le a regex de `trecho_id_valido` na migracao do Supabase."""
+    fonte = ler_migracoes()
     corpo = re.search(
-        r"function\s+trechoIdValido\(id\)\s*\{(.*?)\n\s*\}", fonte, re.S
+        r"function\s+public\.trecho_id_valido\(id text\)(.*?)\$\$;", fonte, re.S
     )
-    assert corpo is not None, "nao achei a funcao trechoIdValido em firestore.rules"
-    padrao = re.search(r"matches\(\s*'([^']+)'\s*\)", corpo.group(1), re.S)
-    assert padrao is not None, "trechoIdValido sem matches('...')"
+    assert corpo is not None, "nao achei a funcao trecho_id_valido na migracao"
+    padrao = re.search(r"id\s*~\s*'([^']+)'", corpo.group(1))
+    assert padrao is not None, "trecho_id_valido sem `id ~ '...'`"
     return padrao.group(1)
 
 
 class ContratoTrechoIdTest(unittest.TestCase):
-    """App, rules e pipeline precisam aceitar exatamente o mesmo id."""
+    """App, banco e pipeline precisam aceitar exatamente o mesmo id."""
 
     def test_os_tres_arquivos_usam_o_mesmo_padrao(self):
         esperado = PADRAO_TRECHO_ID.pattern
         self.assertEqual(extrair_padrao_do_app(), esperado)
-        self.assertEqual(extrair_padrao_das_rules(), esperado)
+        self.assertEqual(extrair_padrao_do_banco(), esperado)
 
     def test_amostras_canonicas_casam_no_padrao(self):
         for texto in (
@@ -95,22 +103,24 @@ class ContratoTrechoIdTest(unittest.TestCase):
         ):
             self.assertTrue(PADRAO_TRECHO_ID.match(trecho.id), trecho.id)
 
-    def test_rules_negam_escrita_de_cliente_em_trechos(self):
-        fonte = (RAIZ / "firestore.rules").read_text(encoding="utf-8")
-        bloco = re.search(r"match /trechos/\{[^}]+\}\s*\{(.*?)\n\s*\}", fonte, re.S)
-        self.assertIsNotNone(bloco, "firestore.rules sem regra para /trechos")
-        corpo = bloco.group(1)
-        self.assertRegex(corpo, r"allow read:\s*if true;")
-        self.assertRegex(corpo, r"allow write:\s*if false;")
+    def test_banco_so_deixa_ler_trechos(self):
+        """Em `trechos` so ha politica de leitura: escrita so com chave secreta."""
+        fonte = ler_migracoes()
+        self.assertRegex(fonte, r"alter table public\.trechos enable row level security")
+        politicas = re.findall(r"on public\.trechos for (\w+)", fonte)
+        self.assertEqual(politicas, ["select"])
 
-    def test_rules_validam_relato_por_completo(self):
-        fonte = (RAIZ / "firestore.rules").read_text(encoding="utf-8")
-        corpo = fonte.split("match /relatos/", 1)[1]
-        self.assertRegex(corpo, r"uid == request\.auth\.uid")
-        self.assertRegex(corpo, r"trechoIdValido\(request\.resource\.data\.trechoId\)")
-        self.assertRegex(corpo, r"tipo in \['vaga', 'lotado', 'saindo'\]")
-        self.assertRegex(corpo, r"geo\.geopoint is latlng")
-        self.assertRegex(corpo, r"criadoEm == request\.time")
+    def test_banco_valida_relato_por_completo(self):
+        fonte = ler_migracoes()
+        tabela = fonte.split("create table public.relatos", 1)[1].split(");", 1)[0]
+        self.assertRegex(tabela, r"check \(public\.trecho_id_valido\(trecho_id\)\)")
+        self.assertRegex(tabela, r"tipo in \('vaga', 'lotado', 'saindo'\)")
+        self.assertRegex(tabela, r"quantidade_vagas >= 0")
+        self.assertRegex(fonte, r"with check \(uid = auth\.uid\(\)\)")
+        # horario do servidor, nao do aparelho
+        self.assertRegex(fonte, r"new\.criado_em := now\(\)")
+        politicas = re.findall(r"on public\.relatos for (\w+)", fonte)
+        self.assertEqual(sorted(politicas), ["insert", "select"])
 
 
 class ValidacaoEntradaTest(unittest.TestCase):
@@ -415,111 +425,52 @@ class ExportTrechosCliTest(unittest.TestCase):
             self.assertTrue(PADRAO_TRECHO_ID.match(linha["id"]), linha["id"])
 
 
-class _DocumentoFalso:
-    """Documento do Admin SDK reduzido a sua referencia."""
-
-    def __init__(self, identificador: str) -> None:
-        self.reference = identificador
-
-
-class _ColecaoFalsa:
-    """Colecao minima do Admin SDK para testar o seeder sem rede."""
-
-    def __init__(self, cliente: "_ClienteFalso") -> None:
-        self._cliente = cliente
-
-    def document(self, identificador: str) -> str:
-        return identificador
-
-    def limit(self, quantidade: int) -> "_ColecaoFalsa":
-        self._cliente.limite = quantidade
-        return self
-
-    def stream(self) -> list:
-        pagina = self._cliente.existentes[: self._cliente.limite]
-        self._cliente.existentes = self._cliente.existentes[self._cliente.limite :]
-        return [_DocumentoFalso(identificador) for identificador in pagina]
-
-
-class _LoteFalso:
-    def __init__(self, cliente: "_ClienteFalso") -> None:
-        self._cliente = cliente
-        self._ids: list[str] = []
-        self._apagar: list[str] = []
-
-    def set(self, referencia: str, corpo: dict) -> None:
-        self._ids.append(referencia)
-        self._cliente.corpos[referencia] = corpo
-
-    def delete(self, referencia: str) -> None:
-        self._apagar.append(referencia)
-
-    def commit(self) -> None:
-        self._cliente.commits += 1
-        self._cliente.gravados.extend(self._ids)
-        self._cliente.apagados.extend(self._apagar)
-
-
-class _ClienteFalso:
-    """Cliente do Admin SDK de mentira: so guarda o que foi gravado."""
-
-    def __init__(self, existentes: list | None = None) -> None:
-        self.gravados: list[str] = []
-        self.apagados: list[str] = []
-        self.corpos: dict[str, dict] = {}
-        self.existentes = list(existentes or [])
-        self.limite = 0
-        self.commits = 0
-
-    def collection(self, _nome: str) -> _ColecaoFalsa:
-        return _ColecaoFalsa(self)
-
-    def batch(self) -> _LoteFalso:
-        return _LoteFalso(self)
-
-
 class SemeadorTest(unittest.TestCase):
     """O seeder le o NDJSON do export e grava na forma que o app espera."""
 
-    @staticmethod
-    def ponto(lat: float, lng: float) -> dict:
-        """Faz as vezes de `GeoPoint` do Admin SDK (que nao esta instalado aqui)."""
-        return {"latitude": lat, "longitude": lng}
-
-    def test_converte_geometria_e_centroide_em_geopoint(self):
+    def test_converte_para_a_linha_da_tabela(self):
         documento = trechos.montar_trechos(feature(), release="2026-08-19.0")[
             0
         ].para_documento()
-        identificador, corpo = semear_firestore.para_firestore(documento, self.ponto)
+        linha = semear_supabase.para_linha(documento)
 
-        self.assertEqual(identificador, documento["id"])
-        self.assertEqual(corpo["id"], documento["id"])
-        self.assertEqual(set(corpo["centroide"]), {"latitude", "longitude"})
-        self.assertEqual(len(corpo["geometria"]), len(documento["geometria"]))
-        for vertice in corpo["geometria"]:
-            self.assertEqual(set(vertice), {"latitude", "longitude"})
-        self.assertEqual(corpo["geohashConsulta"], documento["geohashConsulta"])
-        self.assertEqual(corpo["via"], "Rua Teste")
-        self.assertEqual(corpo["release"], "2026-08-19.0")
+        self.assertEqual(linha["id"], documento["id"])
+        self.assertEqual(linha["centroide_lat"], documento["centroide"][0])
+        self.assertEqual(linha["centroide_lng"], documento["centroide"][1])
+        self.assertEqual(len(linha["geometria"]), len(documento["geometria"]))
+        for vertice in linha["geometria"]:
+            self.assertEqual(len(vertice), 2)
+        self.assertEqual(linha["geohash_consulta"], documento["geohashConsulta"])
+        self.assertEqual(linha["via"], "Rua Teste")
+        self.assertEqual(linha["release"], "2026-08-19.0")
+        # a linha tem que virar JSON para o PostgREST
+        json.dumps(linha)
+
+    def test_colunas_batem_com_a_tabela_da_migracao(self):
+        fonte = ler_migracoes()
+        tabela = fonte.split("create table public.trechos", 1)[1].split(");", 1)[0]
+        colunas = set(re.findall(r"^\s+([a-z_]+)\s+\w", tabela, re.M))
+        documento = trechos.montar_trechos(feature())[0].para_documento()
+        self.assertEqual(set(semear_supabase.para_linha(documento)), colunas)
 
     def test_le_o_ndjson_do_export(self):
         trecho = trechos.montar_trechos(feature())[0]
         with tempfile.TemporaryDirectory() as pasta:
             caminho = Path(pasta) / "trechos.ndjson"
             export_trechos.gerar_ndjson([trecho], caminho)
-            lidos = list(semear_firestore.ler_documentos(caminho, self.ponto))
+            lidas = list(semear_supabase.ler_linhas(caminho))
 
-        self.assertEqual(len(lidos), 1)
-        self.assertEqual(lidos[0][0], trecho.id)
+        self.assertEqual(len(lidas), 1)
+        self.assertEqual(lidas[0]["id"], trecho.id)
 
     def test_ignora_linhas_vazias(self):
         documento = json.dumps(trechos.montar_trechos(feature())[0].para_documento())
         with tempfile.TemporaryDirectory() as pasta:
             caminho = Path(pasta) / "trechos.ndjson"
             caminho.write_text(f"\n{documento}\n\n", encoding="utf-8")
-            lidos = list(semear_firestore.ler_documentos(caminho, self.ponto))
+            lidas = list(semear_supabase.ler_linhas(caminho))
 
-        self.assertEqual(len(lidos), 1)
+        self.assertEqual(len(lidas), 1)
 
     def test_rejeita_linha_quebrada(self):
         for conteudo in ('{"id": "gers:x"}\n', "nao e json\n", "[1, 2]\n"):
@@ -527,10 +478,10 @@ class SemeadorTest(unittest.TestCase):
                 caminho = Path(pasta) / "trechos.ndjson"
                 caminho.write_text(conteudo, encoding="utf-8")
                 with self.assertRaises(ValueError, msg=conteudo):
-                    list(semear_firestore.ler_documentos(caminho, self.ponto))
+                    list(semear_supabase.ler_linhas(caminho))
 
     def test_ida_e_volta_do_export_para_o_seeder(self):
-        """GeoJSON -> NDJSON (pipeline) -> documento do Firestore (seeder)."""
+        """GeoJSON -> NDJSON (pipeline) -> linha da tabela (seeder)."""
         conectores = [
             {"connector_id": "a", "at": 0.0},
             {"connector_id": "esquina", "at": 0.5},
@@ -545,82 +496,65 @@ class SemeadorTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as pasta:
             caminho = Path(pasta) / "trechos.ndjson"
             export_trechos.gerar_ndjson(gerados, caminho)
-            lidos = dict(semear_firestore.ler_documentos(caminho, self.ponto))
+            lidas = list(semear_supabase.ler_linhas(caminho))
 
-        self.assertEqual(len(lidos), 2)
-        for identificador, corpo in lidos.items():
-            self.assertTrue(PADRAO_TRECHO_ID.match(identificador), identificador)
-            self.assertEqual(corpo["id"], identificador)
-            self.assertEqual(set(corpo["centroide"]), {"latitude", "longitude"})
-            self.assertEqual(len(corpo["geometria"]), 2)
-
+        self.assertEqual(len(lidas), 2)
+        for linha in lidas:
+            self.assertTrue(PADRAO_TRECHO_ID.match(linha["id"]), linha["id"])
+            self.assertEqual(len(linha["geometria"]), 2)
 
     def test_escreve_em_lotes(self):
-        cliente = _ClienteFalso()
-        documentos = iter([(f"gers:{i}", {}) for i in range(4)])
-        gravados = semear_firestore.escrever(cliente, documentos, tamanho_lote=2)
+        lotes: list[list[str]] = []
+        linhas = ({"id": f"gers:{i}"} for i in range(5))
+        gravados = semear_supabase.escrever(
+            lambda lote: lotes.append([l["id"] for l in lote]), linhas, tamanho_lote=2
+        )
 
-        self.assertEqual(gravados, 4)
-        self.assertEqual(cliente.commits, 2)
-        self.assertEqual(cliente.gravados, [f"gers:{i}" for i in range(4)])
-
-    def test_numero_redondo_nao_commita_lote_vazio(self):
-        cliente = _ClienteFalso()
-        documentos = iter([(f"gers:{i}", {}) for i in range(2)])
-        semear_firestore.escrever(cliente, documentos, tamanho_lote=2)
-
-        self.assertEqual(cliente.commits, 1)
-
-    def test_limpa_em_paginas(self):
-        cliente = _ClienteFalso(existentes=["gers:a", "gers:b", "gers:c"])
-        apagados = semear_firestore.limpar(cliente, tamanho_lote=2)
-
-        self.assertEqual(apagados, 3)
-        self.assertEqual(cliente.apagados, ["gers:a", "gers:b", "gers:c"])
-
-    def test_valida_o_host_do_emulador(self):
+        self.assertEqual(gravados, 5)
         self.assertEqual(
-            semear_firestore.validar_emulador(" localhost:8080 "), "localhost:8080"
+            lotes, [["gers:0", "gers:1"], ["gers:2", "gers:3"], ["gers:4"]]
+        )
+
+    def test_numero_redondo_nao_manda_lote_vazio(self):
+        lotes: list[list[dict]] = []
+        semear_supabase.escrever(
+            lotes.append, ({"id": f"gers:{i}"} for i in range(2)), tamanho_lote=2
+        )
+
+        self.assertEqual(len(lotes), 1)
+
+    def test_valida_a_url(self):
+        self.assertEqual(
+            semear_supabase.validar_url(" http://127.0.0.1:54321/ "),
+            "http://127.0.0.1:54321",
         )
         self.assertEqual(
-            semear_firestore.validar_emulador("firebase:8080"), "firebase:8080"
+            semear_supabase.validar_url("https://abc.supabase.co"),
+            "https://abc.supabase.co",
         )
-        self.assertEqual(semear_firestore.EMULADOR_PADRAO, "localhost:8080")
-
-        for ruim in ("", "localhost", "http://localhost:8080", "a:8080; rm -rf /"):
+        for ruim in (
+            "",
+            "127.0.0.1:54321",
+            "ftp://abc.supabase.co",
+            "https://abc.supabase.co/rest/v1",
+            "https://usuario:senha@abc.supabase.co",
+            "https://abc.supabase.co?x=1",
+        ):
             with self.assertRaises(ValueError, msg=ruim):
-                semear_firestore.validar_emulador(ruim)
+                semear_supabase.validar_url(ruim)
 
     def test_cli_usa_os_padroes_do_repositorio(self):
-        argumentos = semear_firestore.criar_parser().parse_args([])
+        argumentos = semear_supabase.criar_parser().parse_args([])
 
         self.assertEqual(argumentos.arquivo, Path("trechos.ndjson"))
-        self.assertEqual(argumentos.projeto, "demo-achar-vagas")
         self.assertFalse(argumentos.limpar)
-        self.assertIsNone(argumentos.credenciais)
         self.assertEqual(
-            semear_firestore.validar_emulador(argumentos.emulador),
-            argumentos.emulador,
+            semear_supabase.validar_url(argumentos.url), argumentos.url.rstrip("/")
         )
 
-    def test_cli_aponta_para_o_produto_com_credenciais(self):
-        argumentos = semear_firestore.criar_parser().parse_args(
-            ["--projeto", "meu-projeto", "--credenciais", "chave.json"]
-        )
-
-        self.assertEqual(argumentos.projeto, "meu-projeto")
-        self.assertEqual(argumentos.credenciais, Path("chave.json"))
-
-    def test_producao_exige_a_chave_no_disco(self):
+    def test_sem_chave_secreta_nao_conecta(self):
         with self.assertRaises(SystemExit):
-            semear_firestore.cliente_producao(Path("nao-existe.json"), "p")
-
-
-
-
-
-
-
+            semear_supabase.ClienteRest("http://127.0.0.1:54321", "")
 
 
 if __name__ == "__main__":
