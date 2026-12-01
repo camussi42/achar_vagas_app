@@ -513,6 +513,96 @@ void main() {
       findsOneWidget,
     );
   });
+
+  group('issue #48: ir ate aqui em trecho sem relato', () {
+    testWidgets('rua sem relato fica sem cor, mas o toque abre o detalhe',
+        (tester) async {
+      final rota = _RotaFalsa();
+      await abrir(
+        tester,
+        ambienteCom(
+          localizacao: const _LocalizacaoNula(),
+          trechos: TrechosMemoria(<Trecho>[trechoDeTeste(pontoFixo)]),
+          rota: rota,
+        ),
+      );
+
+      // a linha existe para o toque, mas sem cor (o mapa nao "inventa" estado)
+      final linhas = tester
+          .widget<PolylineLayer<String>>(find.byType(PolylineLayer<String>))
+          .polylines;
+      expect(linhas, hasLength(1));
+      expect(linhas.single.color, Colors.transparent);
+
+      await tester.tapAt(naTela(tester, pontoFixo));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chaveDetalheTrecho), findsOneWidget);
+      expect(find.text('Rua São Paulo'), findsOneWidget);
+      expect(find.text('Nenhum relato válido agora'), findsOneWidget);
+      expect(find.textContaining('Relato mais recente'), findsNothing);
+
+      await tester.tap(find.byKey(chaveBotaoIrAteTrecho));
+      await tester.pumpAndSettle();
+
+      // destino e o centroide da rua; a folha fecha antes de sair para o app
+      expect(rota.chamadas, 1);
+      expect(rota.destino, pontoFixo);
+      expect(rota.rotulo, 'Rua São Paulo');
+      expect(find.byKey(chaveDetalheTrecho), findsNothing);
+    });
+
+    testWidgets('area aproximada sem relato tambem abre o detalhe com rota',
+        (tester) async {
+      final zona = Trecho.aproximado(pontoFixo);
+      final rota = _RotaFalsa();
+      await abrir(
+        tester,
+        ambienteCom(
+          localizacao: const _LocalizacaoNula(),
+          trechos: TrechosMemoria(<Trecho>[zona]),
+          rota: rota,
+        ),
+      );
+
+      final celula = geohashCaixa(zona.id.chave);
+      await tester.tapAt(naTela(tester, celula.centro));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chaveDetalheTrecho), findsOneWidget);
+      expect(find.text('Nenhum relato válido agora'), findsOneWidget);
+
+      await tester.tap(find.byKey(chaveBotaoIrAteTrecho));
+      await tester.pumpAndSettle();
+      expect(rota.chamadas, 1);
+      expect(rota.destino, celula.centro);
+    });
+
+    testWidgets('sem app de mapas o aviso aparece na tela, sem erro',
+        (tester) async {
+      final rota = _RotaFalsa(abre: false);
+      await abrir(
+        tester,
+        ambienteCom(
+          localizacao: const _LocalizacaoNula(),
+          trechos: TrechosMemoria(<Trecho>[trechoDeTeste(pontoFixo)]),
+          rota: rota,
+        ),
+      );
+
+      await tester.tapAt(naTela(tester, pontoFixo));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(chaveBotaoIrAteTrecho));
+      await tester.pumpAndSettle();
+
+      expect(rota.chamadas, 1);
+      expect(
+        find.text('Nenhum app de mapas disponível para abrir a rota.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
 
 /// rota falsa: guarda o que a tela pediu e responde o que o teste mandar.

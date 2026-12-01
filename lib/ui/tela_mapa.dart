@@ -1,6 +1,6 @@
 /// Tela inicial: mapa do OpenStreetMap, GPS do usuario e relatos por trecho.
 ///
-/// Concentra as tres issues desta entrega:
+/// Concentra as quatro issues desta entrega:
 /// - #3  mapa OSM com zoom/pan, centralizado em Campo Mourao, permissao de
 ///       localizacao pedida na abertura e marcador da posicao atual;
 /// - #12 botao de localizacao e botoes de relato, resolvendo o trecho pela
@@ -12,6 +12,9 @@
 /// - #29 faixa discreta sobre o mapa quando o app esta sem backend (modo
 ///       demonstracao, com o motivo que o bootstrap registrou) e quando a
 ///       leitura dos relatos ou dos trechos falha em tempo de execucao.
+/// - #48 "Ir ate aqui" funciona ao tocar em qualquer zona/setor, mesmo sem
+///       relato: o detalhe abre e o botao de rota fica visivel para todo trecho
+///       tocado, nao apenas para os que ja tem relato valido.
 ///
 /// A tela nao fala com o Supabase nem com `geolocator` diretamente: recebe um
 /// [AmbienteApp], o que permite rodar em modo demonstracao e testar com
@@ -427,33 +430,51 @@ class _TelaMapaState extends State<TelaMapa> {
       ..showSnackBar(SnackBar(content: Text(mensagem), action: acao));
   }
 
-  /// trechos canonicos com relato viram linha; hitValue e o id do trecho.
+  /// Trechos canonicos com geometria viram linha; o hitValue e o id do trecho.
+  /// Trecho sem relato valido continua sem cor (transparente), mas a linha
+  /// existe para o toque abrir o detalhe e o "Ir ate aqui" (issue #48).
   List<Polyline<String>> _polylines() => <Polyline<String>>[
         for (final camada in _camadas)
           if (camada.temLinha)
-            Polyline<String>(
-              points: camada.linha,
-              color: corDeEstado(camada.estado),
-              strokeWidth: 6,
-              borderColor: Colors.black.withValues(alpha: 0.35),
-              borderStrokeWidth: 1,
-              hitValue: camada.id.valor,
-            ),
+            camada.resumo.temRelato
+                ? Polyline<String>(
+                    points: camada.linha,
+                    color: corDeEstado(camada.estado),
+                    strokeWidth: 6,
+                    borderColor: Colors.black.withValues(alpha: 0.35),
+                    borderStrokeWidth: 1,
+                    hitValue: camada.id.valor,
+                  )
+                : Polyline<String>(
+                    points: camada.linha,
+                    color: Colors.transparent,
+                    strokeWidth: 6,
+                    hitValue: camada.id.valor,
+                  ),
       ];
 
-  /// Fallback geohash (e trecho sem geometria) viram circulo (regras 2 e 3).
+  /// Trechos sem linha (fallback geohash ou canonico sem geometria) viram
+  /// circulo (regras 2 e 3); sem relato o circulo fica sem cor, mas tocavel.
   List<CircleMarker<String>> _circles() => <CircleMarker<String>>[
         for (final camada in _camadas)
           if (!camada.temLinha)
-            CircleMarker<String>(
-              point: camada.centro,
-              radius: camada.raioM,
-              useRadiusInMeter: true,
-              color: corDeEstado(camada.estado).withValues(alpha: 0.45),
-              borderColor: corDeEstado(camada.estado),
-              borderStrokeWidth: 2,
-              hitValue: camada.id.valor,
-            ),
+            camada.resumo.temRelato
+                ? CircleMarker<String>(
+                    point: camada.centro,
+                    radius: camada.raioM,
+                    useRadiusInMeter: true,
+                    color: corDeEstado(camada.estado).withValues(alpha: 0.45),
+                    borderColor: corDeEstado(camada.estado),
+                    borderStrokeWidth: 2,
+                    hitValue: camada.id.valor,
+                  )
+                : CircleMarker<String>(
+                    point: camada.centro,
+                    radius: camada.raioM,
+                    useRadiusInMeter: true,
+                    color: Colors.transparent,
+                    hitValue: camada.id.valor,
+                  ),
       ];
 
   /// abre o detalhe do trecho tocado, a partir do hit test da camada.
