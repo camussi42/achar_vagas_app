@@ -249,6 +249,55 @@ void main() {
     expect(find.byKey(chaveAbrirConfiguracoes), findsOneWidget);
   });
 
+  testWidgets('arrastar o mapa ate outra regiao carrega os relatos de la',
+      (tester) async {
+    // rua a ~1,6 km a leste do centro: fora do raio (1,2 km) da busca inicial
+    const longe = LatLng(-24.0430793, -52.3772141 + 0.01573);
+    final relatos = RelatosMemoria();
+    await relatos.criar(
+      Relato.novo(
+        uid: 'outro',
+        trechoId: TrechoId.overture(uuid),
+        tipo: TipoRelato.vaga,
+        ponto: longe,
+        criadoEm: DateTime.now().toUtc().subtract(const Duration(minutes: 2)),
+      ),
+    );
+    await abrir(
+      tester,
+      ambienteCom(
+        localizacao: const _LocalizacaoNula(),
+        relatos: relatos,
+        trechos: TrechosMemoria(<Trecho>[trechoDeTeste(longe)]),
+      ),
+    );
+
+    List<Polyline<String>> pintadas() => tester
+        .widget<PolylineLayer<String>>(find.byType(PolylineLayer<String>))
+        .polylines
+        .where((p) => p.color != Colors.transparent)
+        .toList();
+
+    // na abertura (centro de Campo Mourao) a rua esta fora da busca
+    expect(pintadas(), isEmpty);
+
+    // arrasta o mapa ~1,7 km para leste, devagar (sem inercia)
+    final mapa = find.byType(FlutterMap);
+    for (var i = 0; i < 2; i++) {
+      await tester.timedDrag(
+        mapa,
+        const Offset(-400, 0),
+        const Duration(seconds: 1),
+      );
+      await tester.pump();
+    }
+    // espera o mapa "parar" e a regiao nova carregar
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(pintadas(), hasLength(1));
+  });
+
   testWidgets('relatar usa a posicao acompanhada sem esperar um GPS lento',
       (tester) async {
     // a leitura nova do GPS nunca responde; o relato precisa sair mesmo assim,
