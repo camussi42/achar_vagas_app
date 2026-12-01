@@ -169,6 +169,16 @@ create policy "presencas: usuario apaga so a propria"
   using (uid = auth.uid());
 
 -- ---------------------------------------------------------------------------
+-- Acesso da API (PostgREST) as tabelas. Explicito porque projeto novo pode
+-- vir sem o "grant automatico" para tabelas novas; o que cada usuario pode
+-- ver ou gravar continua decidido pelas politicas de RLS acima.
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select on public.trechos to anon, authenticated;
+grant select, insert on public.relatos to authenticated;
+grant select, insert, update, delete on public.presencas to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Tempo real: o mapa assina relatos e presencas (o RLS vale tambem aqui).
 -- ---------------------------------------------------------------------------
 alter publication supabase_realtime add table public.relatos, public.presencas;
