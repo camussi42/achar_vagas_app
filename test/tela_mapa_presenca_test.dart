@@ -1,13 +1,16 @@
-/// Teste de widget: a camada de mapa mostra os marcadores dos outros usuarios.
+/// Teste de widget: o mapa mostra os marcadores dos outros usuarios (issue #50).
 ///
-/// A estrategia e usar um [AmbienteApp] com um repositorio em memoria, sem
-/// rede, para nao depender de Firebase na suite de teste.
+/// Usa um [AmbienteApp] com repositorios em memoria e posicao fixa, sem rede e
+/// sem Firebase.
 library;
 
 import 'package:achar_vagas_app/ambiente.dart';
 import 'package:achar_vagas_app/config.dart';
 import 'package:achar_vagas_app/models/presenca.dart';
+import 'package:achar_vagas_app/services/localizacao.dart';
 import 'package:achar_vagas_app/services/presencas_repository.dart';
+import 'package:achar_vagas_app/services/relatos_repository.dart';
+import 'package:achar_vagas_app/services/trechos_repository.dart';
 import 'package:achar_vagas_app/ui/tela_mapa.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,92 +19,64 @@ import 'package:latlong2/latlong.dart';
 import 'apoio/tiles_falsos.dart';
 
 void main() {
-  group('TelaMapa - marcadores de presenca (issue #50)', () {
-    late PresencasMemoria presencas;
+  const uidProprio = 'teste';
+  const ponto = centroCampoMourao;
 
-    setUp(() {
-      presencas = PresencasMemoria();
-      // duas presencas no mesmo ponto (o usuario observador)
-      presencas.atualizarPresenca('u1', centroCampoMourao);
-      presencas.atualizarPresenca('u2', deslocarM(centroCampoMourao, 100, 0));
-    });
+  late PresencasMemoria presencas;
 
-    Widget buildEnvironment({AmbienteApp? ambiente}) {
-      return MaterialApp(
+  setUp(() async {
+    presencas = PresencasMemoria();
+    await presencas.atualizar(Presenca.novo(
+      uid: 'u1',
+      ponto: LatLng(ponto.latitude + 0.0005, ponto.longitude),
+    ));
+    await presencas.atualizar(Presenca.novo(
+      uid: 'u2',
+      ponto: LatLng(ponto.latitude, ponto.longitude + 0.0005),
+    ));
+  });
+
+  Future<void> abrir(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
         home: TelaMapa(
-          ambiente: ambiente ?? AmbienteApp(
+          ambiente: AmbienteApp(
             usandoFirebase: false,
-            uid: 'test-user',
-            localizacao: const LocalizacaoFixa(centroCampoMourao),
-            relatos: const RelatosMemoriaPlaceholder(),
-            trechos: TrechosMemoriaPlaceholder(),
+            uid: uidProprio,
+            localizacao: const LocalizacaoFixa(ponto),
+            relatos: RelatosMemoria(),
+            trechos: TrechosMemoria(),
             presencas: presencas,
           ),
           tileProvider: TilesFalsos(),
         ),
-      );
-    }
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+  }
 
-    testWidgets('mostra marcadores para cada presenca proxima', (tester) async {
-      await tester.pumpWidget(buildEnvironment());
+  testWidgets('mostra um marcador para cada outro usuario proximo',
+      (tester) async {
+    await abrir(tester);
 
-      // Aguarda a emissao inicial do stream de presencas.
-      await tester.pumpAndSettle();
-
-      // O proprio marcador e desenhado, e os outros 2 tambem.
-      expect(find.byKey(chaveMarcadorUsuario), findsOneWidget);
-      expect(find.byKey(chaveMarcadorOutroUsuario), findsNWidgets(2));
-    });
-
-    testWidgets('os demais usuarios ficam com o icone verde, diferente do '
-        'azul do proprio', (tester) async {
-      await tester.pumpWidget(buildEnvironment());
-      await tester.pumpAndSettle();
-
-      final markers = tester
-          .renderTree(tester.element(find.byType(MarkerLayer)))
-          .children.whereType<RenderBox>();
-
-      // Apenas um node de MarkerLayer eh criado com os dois marcadores.
-      expect(markers, hasLength(1));
-    });
+    expect(find.byKey(chaveMarcadorUsuario), findsOneWidget);
+    expect(find.byKey(chaveMarcadorOutroUsuario), findsNWidgets(2));
   });
-}
 
-/// Placeholder para o repositorio de relatos no teste de widget de presenca.
-class RelatosMemoriaPlaceholder implements RelatosRepository {
-  @override
-  Future<Relato> criar(Relato relato) {
-    throw UnimplementedError();
-  }
+  testWidgets('a propria presenca nao vira marcador de outro usuario',
+      (tester) async {
+    await presencas.atualizar(Presenca.novo(uid: uidProprio, ponto: ponto));
+    await abrir(tester);
 
-  @override
-  Future<List<Relato>> buscarProximos(
-    LatLng centro, {
-    double raioM = 1200,
-    int limite = 30,
-  }) {
-    throw UnimplementedError();
-  }
+    expect(find.byKey(chaveMarcadorOutroUsuario), findsNWidgets(2));
+  });
 
-  @override
-  Stream<List<Relato>> observarProximos(
-    LatLng centro, {
-    double raioM = 1200,
-    int limite = 30,
-  }) {
-    throw UnimplementedError();
-  }
-}
+  testWidgets('presenca que sai some do mapa', (tester) async {
+    await abrir(tester);
+    await presencas.remover('u1');
+    await tester.pump();
 
-/// Placeholder para o repositorio de trechos no teste de widget de presenca.
-class TrechosMemoriaPlaceholder implements TrechosRepository {
-  @override
-  Future<List<Trecho>> candidatosProximos(
-    LatLng centro, {
-    double raioM = 150,
-    int limite = 40,
-  }) {
-    throw UnimplementedError();
-  }
+    expect(find.byKey(chaveMarcadorOutroUsuario), findsOneWidget);
+  });
 }

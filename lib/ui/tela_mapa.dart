@@ -23,7 +23,6 @@ import 'dart:async';
 import 'package:achar_vagas_app/ambiente.dart';
 import 'package:achar_vagas_app/config.dart';
 import 'package:achar_vagas_app/geo/geo_utils.dart';
-import 'package:achar_vagas_app/models/presenca.dart';
 import 'package:achar_vagas_app/models/estado_trecho.dart';
 import 'package:achar_vagas_app/models/presenca.dart';
 import 'package:achar_vagas_app/models/relato.dart';
@@ -80,43 +79,25 @@ class _TelaMapaState extends State<TelaMapa> {
   StreamSubscription<List<Relato>>? _inscricaoRelatos;
   StreamSubscription<List<Presenca>>? _inscricaoPresencas;
   StreamSubscription<LatLng>? _inscricaoPosicao;
-  StreamSubscription<List<Presenca>>? _inscricaoPresencas;
   Timer? _relogio;
   Timer? _timerPresenca;
 
-  /// Posicao do usuario no mapa (usada para o marcador proprio).
+  bool _mapaPronto = false;
+  LatLng? _centroPendente;
+  double? _zoomPendente;
+
   LatLng? _posicaoUsuario;
-
-  /// Centro de consulta atual (relatos + trechos).
   LatLng _centroConsulta = centroCampoMourao;
-
-  /// Trechos canonicos que fornecem geometria e nome de via.
   List<Trecho> _trechos = const <Trecho>[];
-
-  /// Relatos recentes que pintam o mapa.
   List<Relato> _relatos = const <Relato>[];
-
-  /// Presencas dos otros usuarios (issue #50): vem do stream e alimenta os
-  /// marcadores do mapa.
-  List<Presenca> _presencas = const <Presenca>[];
-
-  /// Estado de cada trecho pintado no mapa (issue #13).
   List<Presenca> _presencas = const <Presenca>[];
   List<TrechoEstado> _camadas = const <TrechoEstado>[];
-
-  /// `true` quando o usuario esta gravando um relato.
   bool _gravando = false;
 
   /// Leitura que falhou em tempo de execucao (issue #29): o stream de relatos e
   /// a consulta de trechos param de alimentar o mapa sem derrubar a tela.
   bool _falhaRelatos = false;
   bool _falhaTrechos = false;
-
-  /// Gerenciamento de throttle de posicao (issue #50): so atualiza a presenca
-  /// no Firestore quando o usuario andou [passoRecargaMapaM] ou passaram
-  /// [intervaloPresencaSegundos] de relogio.
-  LatLng? _posicaoUltimaPresenca;
-  DateTime _horaDaUltimaPresenca = DateTime.now().toUtc();
 
   bool get _semDados => _falhaRelatos || _falhaTrechos;
 
@@ -128,27 +109,6 @@ class _TelaMapaState extends State<TelaMapa> {
     // #3: na abertura a falha e silenciosa (mapa ja abre em campo mourao) e o
     // aviso com correcao fica so para o botao de localizacao.
     unawaited(_irParaUsuario(inicial: true));
-
-    // #50: subscribe a presencas proximas (query por geohash). O stream emite
-    // a lista de usuarios proximos; o throttle de posicao eh feito ao receber
-    // cada ponto do localizador.
-    _inscricaoPresencas = widget.ambiente.presencas
-        .observarProximos(_centroConsulta)
-        .listen(
-          _receberPresencas,
-          // Sem banco/rede a tela nao quebra: so informa que a camada pode estar
-          // velha (o mapa continua pintando ate os dados remotos expiram).
-          onError: (Object _) {
-            if (!mounted) return;
-          },
-        );
-
-    // #50: stream de posicao com throttle aplicado no ouvinte.
-    _inscricaoPosicao = widget.ambiente.localizacao.acompanhar().listen(
-          _posicaoMudou,
-          onError: _emFalhaPosicao,
-        );
-
     _inscricaoPosicao = widget.ambiente.localizacao.acompanhar().listen((ponto) {
       if (!mounted) return;
       setState(() => _posicaoUsuario = ponto);
@@ -177,9 +137,6 @@ class _TelaMapaState extends State<TelaMapa> {
     _inscricaoRelatos?.cancel();
     _inscricaoPresencas?.cancel();
     _inscricaoPosicao?.cancel();
-    _inscricaoPresencas?.cancel();
-    _hitLinhas.dispose();
-    _hitCirculos.dispose();
     // Remove a presença do usuário ao sair da tela (privacidade, issue #50).
     unawaited(widget.ambiente.presencas.remover(widget.ambiente.uid));
     _controlador.dispose();
@@ -210,49 +167,6 @@ class _TelaMapaState extends State<TelaMapa> {
     _recalcular();
   }
 
-  /// #50: recebe a lista de presencas proximas e atualiza a camada de marcadores.
-  void _receberPresencas(List<Presenca> presencas) {
-    if (!mounted) return;
-    _presencas = presencas;
-  }
-
-  /// #50: throttle de posicao. So atualiza a presenca no Firestore quando o
-  /// usuario andou [passoRecargaMapaM] ou passaram [intervaloPresencaSegundos]
-  /// de relogio, para nao exaurir a cota de escrita.
-  void _posicaoMudou(LatLng ponto) {
-    if (!mounted) return;
-    final agora = DateTime.now().toUtc();
-    final demorouEnough = agora.difference(_horaDaUltimaPresenca) >=
-        const Duration(seconds: 10);
-    final andouEnough = _posicaoUltimaPresenca == null ||
-        distanciaM(_posicaoUltimaPresenca!, ponto) >= passoRecargaMapaM;
-
-    if (!demorouEnough && !andouEnough) return;
-
-    setState(() {
-      _posicaoUsuario = ponto;
-      _posicaoUltimaPresenca = ponto;
-      _horaDaUltimaPresenca = agora;
-    });
-
-    // #50: grava a presenca do proprio usuario no repositorio.
-    unawaited(
-      widget.ambiente.presencas.atualizarPresenca(
-        widget.ambiente.uid,
-        ponto,
-      ),
-    );
-
-    // Recalcula as presencas proximas com o novo centro.
-    _observarPresencas(ponto);
-  }
-
-  /// #50: avisa que o localizador falhou (nunca lanca, apenas registra).
-  void _emFalhaPosicao(Object _) {
-    if (!mounted) return;
-    // nao marca falha: a posicao do usuario e decorativa, o mapa continua.
-  }
-
   /// Assina as presenças próximas do [centro].
   void _observarPresencas(LatLng centro) {
     _inscricaoPresencas?.cancel();
@@ -269,7 +183,12 @@ class _TelaMapaState extends State<TelaMapa> {
   void _receberPresencas(List<Presenca> presencas) {
     if (!mounted) return;
     // Remove a própria presença da lista dos outros usuários.
-    _presencas = presencas.where((p) => p.uid != widget.ambiente.uid).toList();
+    // setState: sem ele os marcadores so apareciam no proximo rebuild por outro
+    // motivo (relato novo, tique do relogio).
+    setState(() {
+      _presencas =
+          presencas.where((p) => p.uid != widget.ambiente.uid).toList();
+    });
   }
 
   /// Grava/atualiza a presença do próprio usuário (issue #50).
@@ -581,23 +500,13 @@ class _TelaMapaState extends State<TelaMapa> {
         ),
       );
 
-  /// #50: marcador de outro usuario, com icone diferente do proprio e sem
-  /// cobrir a legenda e os botoes (a camada fica acima do mapa, abaixo da
-  /// legenda que esta fora do FlutterMap).
-  Marker _marcadorOutroUsuario(Presenca presenca) => Marker(
-        point: presenca.ponto,
-        width: 24,
-        height: 24,
-        child: Container(
-          key: chaveMarcadorOutroUsuario,
-          decoration: BoxDecoration(
-            color: const Color(0xFF2E7D32),
   /// Marcador de outro usuário no mapa (issue #50): ícone diferente do próprio.
   Marker _marcadorPresenca(Presenca presenca) => Marker(
         point: presenca.ponto,
         width: 22,
         height: 22,
         child: Container(
+          key: chaveMarcadorOutroUsuario,
           decoration: BoxDecoration(
             color: const Color(0xFF7B1FA2),
             shape: BoxShape.circle,
@@ -698,10 +607,7 @@ class _TelaMapaState extends State<TelaMapa> {
                     ),
                     if (_posicaoUsuario != null)
                       MarkerLayer(
-                        markers: <Marker>[
-                          _marcadorUsuario(_posicaoUsuario!),
-                          ..._presencas.map(_marcadorOutroUsuario),
-                        ],
+                        markers: <Marker>[_marcadorUsuario(_posicaoUsuario!)],
                       ),
                     if (_presencas.isNotEmpty)
                       MarkerLayer(
