@@ -12,9 +12,10 @@ Trabalho referente à disciplina de Projeto Integrador
 
 Prof.° Reginaldo Ré
 
-**app publicado:** https://achar-vagas.web.app/
+**app publicado:** https://camussi42.github.io/achar_vagas_app/
 
 [![ci](https://github.com/camussi42/achar_vagas_app/actions/workflows/ci.yml/badge.svg)](https://github.com/camussi42/achar_vagas_app/actions/workflows/ci.yml)
+[![pages](https://github.com/camussi42/achar_vagas_app/actions/workflows/pages.yml/badge.svg)](https://github.com/camussi42/achar_vagas_app/actions/workflows/pages.yml)
 
 ## Proposta inicial
 
@@ -34,7 +35,7 @@ app em Flutter web + Firebase: um mapa do centro de Campo Mourão onde o motoris
 
 **pelo app publicado**
 
-1. abrir https://achar-vagas.web.app/ e permitir a localização
+1. abrir https://camussi42.github.io/achar_vagas_app/ e permitir a localização
 2. relatar "tem vaga" num trecho: ele fica verde por 20 min; relatar "lotado" depois troca a cor (o relato mais recente manda)
 3. tocar no trecho abre a folha de detalhe com a via e a idade do relato; "ir até aqui" abre a rota até o ponto
 
@@ -60,3 +61,17 @@ python -m unittest discover -s tools/pipeline   # pipeline de trechos e seeder
 ```
 
 **CI:** `flutter analyze`, `flutter test` e os testes da pipeline (`python -m unittest discover -s tools/pipeline`) rodam sozinhas em todo PR e em todo push na `main` (`.github/workflows/ci.yml`); a branch protection da `main` exige os três checks verdes para merge.
+
+## publicar (GitHub Pages)
+
+o app web é servido pelo GitHub Pages em https://camussi42.github.io/achar_vagas_app/ (saiu do Firebase Hosting; o Firestore e o Auth continuam no Firebase).
+
+- todo push na `main` dispara `.github/workflows/pages.yml`: `flutter build web --release --base-href /achar_vagas_app/` e publica o `build/web` no Pages; em PR o workflow só faz o build, para conferir que não quebra
+- para publicar sem push: aba **Actions** > **pages** > **Run workflow**
+- configuração feita uma vez só, por quem é admin do repositório: **Settings > Pages > Build and deployment > Source = GitHub Actions**
+
+para conferir localmente o mesmo build que vai para o Pages:
+
+```bash
+flutter build web --release --base-href /achar_vagas_app/
+```
