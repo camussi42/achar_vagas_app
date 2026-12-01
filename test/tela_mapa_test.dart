@@ -322,9 +322,8 @@ void main() {
 
     await tester.tap(find.widgetWithText(FilledButton, 'Lotado'));
     await tester.pump();
-    // #58: "Pular" grava o relato sem quantidade de vagas.
-    await tester.tap(find.widgetWithText(TextButton, 'Pular'));
-    await tester.pump();
+    // "Lotado" grava direto: a pergunta de vagas e so de "Tem vaga" (#58)
+    expect(find.text('Quantas vagas você vê?'), findsNothing);
     await tester.pump(const Duration(milliseconds: 150));
 
     expect(relatos.todos, hasLength(1));
@@ -334,6 +333,34 @@ void main() {
     expect(relato.trechoId.canonico, isFalse);
     expect(relato.trechoId.geohash, isNotNull);
     expect(find.textContaining('área aproximada'), findsOneWidget);
+  });
+
+  testWidgets('"Estou saindo" tambem grava sem perguntar as vagas',
+      (tester) async {
+    final relatos = RelatosMemoria();
+    await abrir(
+      tester,
+      ambienteCom(
+        localizacao: const LocalizacaoFixa(pontoFixo),
+        relatos: relatos,
+        trechos: TrechosMemoria(<Trecho>[trechoDeTeste(pontoFixo)]),
+      ),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Estou saindo'));
+    await tester.pump();
+    expect(find.text('Quantas vagas você vê?'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(relatos.todos, hasLength(1));
+    expect(relatos.todos.single.tipo, TipoRelato.saindo);
+    expect(relatos.todos.single.quantidadeVagas, isNull);
+  });
+
+  test('so "Tem vaga" pergunta a quantidade de vagas', () {
+    expect(perguntaQuantidadeVagas(TipoRelato.vaga), isTrue);
+    expect(perguntaQuantidadeVagas(TipoRelato.lotado), isFalse);
+    expect(perguntaQuantidadeVagas(TipoRelato.saindo), isFalse);
   });
 
   testWidgets('o botao de localizacao pede a posicao e centraliza no usuario',

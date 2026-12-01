@@ -46,9 +46,12 @@ jobs:
       - run: flutter pub get --enforce-lockfile
 
       # o Pages serve o projeto em https://<dono>.github.io/<repositorio>/, nao
-      # na raiz: sem o base-href o index.html busca o JS em /main.dart.js e da 404
+      # na raiz: sem o base-href o index.html busca o JS em /main.dart.js e da 404.
+      # `--pwa-strategy=none`: o service worker padrao (offline-first) abria a
+      # copia antiga do app na primeira visita depois de cada deploy; vazio, o
+      # navegador sempre busca a versao publicada.
       - name: flutter build web
-        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+        run: flutter build web --release --pwa-strategy=none --base-href "/${{ github.event.repository.name }}/"
 
       # o Pages nao tem rewrite de SPA: um link direto/F5 numa rota interna cairia
       # no 404 do GitHub. Com o 404.html igual ao index o app sobe do mesmo jeito.

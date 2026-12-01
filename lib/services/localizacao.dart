@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -93,11 +94,18 @@ class LocalizacaoGeolocator implements LocalizacaoService {
       // O `.timeout` daqui e o que vale: no web o geolocator_web 4.1.4 manda o
       // `timeLimit` ao navegador em microssegundos no lugar de milissegundos
       // (12 s viram 200 min), e um GPS lento de desktop/Brave travava o relato.
+      // No navegador aceita uma posicao de ate 1 min atras: o desktop nao tem
+      // GPS e uma leitura nova (maximumAge 0, o padrao) pode levar dezenas de
+      // segundos; 1 min nao muda o trecho de quem esta parado na rua.
+      final LocationSettings ajustes = kIsWeb
+          ? WebSettings(
+              accuracy: precisao,
+              timeLimit: timeout,
+              maximumAge: const Duration(minutes: 1),
+            )
+          : LocationSettings(accuracy: precisao, timeLimit: timeout);
       final posicao = await Geolocator.getCurrentPosition(
-        locationSettings: LocationSettings(
-          accuracy: precisao,
-          timeLimit: timeout,
-        ),
+        locationSettings: ajustes,
       ).timeout(timeout);
       return LocalizacaoOk(LatLng(posicao.latitude, posicao.longitude));
     } catch (_) {

@@ -57,6 +57,11 @@ const Key chaveBotaoLocalizacao = Key('botao-localizacao');
 /// chave da acao que abre as configuracoes no aviso de localizacao.
 const Key chaveAbrirConfiguracoes = Key('abrir-configuracoes');
 
+/// `true` quando o relato deve perguntar quantas vagas a pessoa ve (#58): so
+/// "Tem vaga". Em "Lotado" nao ha vaga, e "Estou saindo" libera a do proprio
+/// usuario.
+bool perguntaQuantidadeVagas(TipoRelato tipo) => tipo == TipoRelato.vaga;
+
 class TelaMapa extends StatefulWidget {
   const TelaMapa({super.key, required this.ambiente, this.tileProvider});
 
@@ -411,8 +416,11 @@ class _TelaMapaState extends State<TelaMapa> {
         return;
       }
 
-      // #58: pede a quantidade de vagas antes de gravar o relato.
-      final quantidadeVagas = await _pedirQuantidadeVagas();
+      // #58: pede a quantidade de vagas antes de gravar o relato, mas so em
+      // "Tem vaga": em "Lotado" e "Estou saindo" a pergunta nao faz sentido.
+      final quantidadeVagas = perguntaQuantidadeVagas(tipo)
+          ? await _pedirQuantidadeVagas()
+          : null;
       if (!mounted) return;
 
       await widget.ambiente.relatos.criar(
