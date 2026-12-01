@@ -4,6 +4,8 @@
 /// com uma posicao fixa; (c) trocar de provedor de GPS sem tocar na UI.
 library;
 
+import 'dart:async';
+
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -88,12 +90,15 @@ class LocalizacaoGeolocator implements LocalizacaoService {
         return const LocalizacaoIndisponivel(MotivoLocalizacao.permissaoNegada);
       }
 
+      // O `.timeout` daqui e o que vale: no web o geolocator_web 4.1.4 manda o
+      // `timeLimit` ao navegador em microssegundos no lugar de milissegundos
+      // (12 s viram 200 min), e um GPS lento de desktop/Brave travava o relato.
       final posicao = await Geolocator.getCurrentPosition(
         locationSettings: LocationSettings(
           accuracy: precisao,
           timeLimit: timeout,
         ),
-      );
+      ).timeout(timeout);
       return LocalizacaoOk(LatLng(posicao.latitude, posicao.longitude));
     } catch (_) {
       return const LocalizacaoIndisponivel(MotivoLocalizacao.falha);

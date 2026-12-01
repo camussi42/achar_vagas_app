@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:achar_vagas_app/ambiente.dart';
 import 'package:achar_vagas_app/config.dart';
 import 'package:achar_vagas_app/geo/geohash.dart';
@@ -245,6 +247,34 @@ void main() {
     expect(relatos.todos, isEmpty);
     expect(find.textContaining('GPS do aparelho está desligado'), findsOneWidget);
     expect(find.byKey(chaveAbrirConfiguracoes), findsOneWidget);
+  });
+
+  testWidgets('relatar usa a posicao acompanhada sem esperar um GPS lento',
+      (tester) async {
+    // a leitura nova do GPS nunca responde; o relato precisa sair mesmo assim,
+    // com o ponto que o mapa ja acompanha (antes, o botao ficava travado)
+    final localizacao = _GpsLentoComAcompanhamento(pontoFixo);
+    final relatos = RelatosMemoria();
+    await abrir(
+      tester,
+      ambienteCom(
+        localizacao: localizacao,
+        relatos: relatos,
+        trechos: TrechosMemoria(<Trecho>[trechoDeTeste(pontoFixo)]),
+      ),
+    );
+    final leiturasNaAbertura = localizacao.leiturasNovas;
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Tem vaga'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(TextButton, 'Pular'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(localizacao.leiturasNovas, leiturasNaAbertura);
+    expect(relatos.todos, hasLength(1));
+    expect(relatos.todos.single.ponto, pontoFixo);
+    expect(relatos.todos.single.trechoId, TrechoId.overture(uuid));
   });
 
   testWidgets('relatar resolve o trecho pela cascata e grava o relato',
@@ -690,6 +720,30 @@ class _LocalizacaoContada implements LocalizacaoService {
 
   @override
   Stream<LatLng> acompanhar() => const Stream<LatLng>.empty();
+
+  @override
+  Future<void> abrirConfiguracoes() async {}
+
+  @override
+  Future<void> abrirConfiguracoesDeLocalizacao() async {}
+}
+
+/// GPS lento: o acompanhamento ja tem o ponto, mas a leitura nova nunca chega
+/// (como o GPS de desktop no Brave). Conta quantas leituras novas foram pedidas.
+class _GpsLentoComAcompanhamento implements LocalizacaoService {
+  _GpsLentoComAcompanhamento(this.ponto);
+
+  final LatLng ponto;
+  int leiturasNovas = 0;
+
+  @override
+  Future<ResultadoLocalizacao> posicaoAtual() {
+    leiturasNovas++;
+    return Completer<ResultadoLocalizacao>().future;
+  }
+
+  @override
+  Stream<LatLng> acompanhar() => Stream<LatLng>.value(ponto);
 
   @override
   Future<void> abrirConfiguracoes() async {}

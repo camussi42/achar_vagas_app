@@ -374,18 +374,36 @@ class _TelaMapaState extends State<TelaMapa> {
     );
   }
 
+  /// Posicao usada no relato.
+  ///
+  /// O mapa ja acompanha o GPS (`acompanhar`) e guarda o ponto em
+  /// [_posicaoUsuario]: usar esse ponto deixa o relato instantaneo. Pedir uma
+  /// leitura nova a cada toque fazia o relato esperar o GPS do aparelho, que no
+  /// desktop/Brave chega a dezenas de segundos. A leitura nova so acontece
+  /// quando o app ainda nao sabe onde o usuario esta; sem posicao, avisa e
+  /// devolve `null`.
+  Future<LatLng?> _posicaoParaRelato() async {
+    final acompanhada = _posicaoUsuario;
+    if (acompanhada != null) return acompanhada;
+
+    final resultado = await widget.ambiente.localizacao.posicaoAtual();
+    switch (resultado) {
+      case LocalizacaoOk(:final ponto):
+        return ponto;
+      case LocalizacaoIndisponivel(:final motivo):
+        // mesmo aviso do botao de localizacao.
+        _avisarSemLocalizacao(motivo);
+        return null;
+    }
+  }
+
   /// Fluxo do relato (#12): posicao -> trecho pela cascata -> repositorio.
   Future<void> _relatar(TipoRelato tipo) async {
     if (_gravando) return;
     setState(() => _gravando = true);
     try {
-      final resultado = await widget.ambiente.localizacao.posicaoAtual();
-      if (resultado case LocalizacaoIndisponivel(:final motivo)) {
-        // mesmo aviso do botao de localizacao.
-        _avisarSemLocalizacao(motivo);
-        return;
-      }
-      final posicao = (resultado as LocalizacaoOk).ponto;
+      final posicao = await _posicaoParaRelato();
+      if (posicao == null) return;
 
       final trecho = await widget.ambiente.resolvedor.resolver(posicao);
       if (trecho == null) {
