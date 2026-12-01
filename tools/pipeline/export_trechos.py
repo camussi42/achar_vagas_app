@@ -14,7 +14,8 @@ Exemplos:
     python tools/pipeline/export_trechos.py --geojson cm.geojson \
         --seed-dart lib/data/trechos_demo_gerado.dart
 
-Depois de gerar o NDJSON, semear o emulador:
+Depois de gerar o NDJSON, semear o Supabase (local por padrao; projeto
+publicado com --url e a variavel SUPABASE_SECRET_KEY):
 
     python tools/pipeline/semear_supabase.py --arquivo trechos.ndjson
 

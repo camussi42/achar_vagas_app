@@ -1,4 +1,4 @@
-/// O que o mapa deve pintar para cada trecho que tem relato recente (#13).
+/// O que o mapa deve desenhar para cada trecho conhecido ou relatado (#13, #48).
 ///
 /// Regras, explicitas para serem testaveis:
 /// 1. trecho canonico (`gers:`) com geometria carregada -> linha (polyline);
@@ -6,7 +6,9 @@
 ///    ponto do relato mais recente (o app nao inventa geometria);
 /// 3. fallback geohash (`gh:`) -> circulo no centro da celula, com o raio da
 ///    menor dimensao dela: a identidade do fallback e a *area*, nao a rua;
-/// 4. trecho sem relato valido nao e desenhado (o neutro fica na legenda).
+/// 4. trecho sem relato valido vira camada com estado `desconhecido`: a tela a
+///    desenha transparente (sem cor; o neutro fica so na legenda), mas o toque
+///    abre o detalhe com o "Ir ate aqui" (issue #48).
 ///
 /// Nao depende de widget algum: recebe dados e devolve o que pintar, o que
 /// permite testar a regra sem montar o mapa.
