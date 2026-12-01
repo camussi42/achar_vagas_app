@@ -13,12 +13,13 @@
 ///       --dart-define=SUPABASE_PUBLISHABLE_KEY=<Publishable key do `supabase status`>
 library;
 
-/// URL do projeto publicado. Vazia ate o projeto ser criado no painel.
-const String urlSupabasePublicado = '';
+/// URL do projeto publicado (painel: pagina inicial do projeto).
+const String urlSupabasePublicado = 'https://hrpasvrrxbxlmofbqyty.supabase.co';
 
 /// `publishable key` do projeto publicado (painel: Project Settings > API
-/// Keys). Vazia ate o projeto ser criado.
-const String chavePublicaSupabasePublicado = '';
+/// Keys).
+const String chavePublicaSupabasePublicado =
+    'sb_publishable_enXgcnGlnW0rqAhIpWgSSQ_1Ho76xXj';
 
 const String urlSupabase = String.fromEnvironment(
   'SUPABASE_URL',
