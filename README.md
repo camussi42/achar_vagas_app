@@ -77,7 +77,7 @@ python -m unittest discover -s tools/pipeline   # pipeline de trechos e seeder
 1. criar o projeto em https://supabase.com e ligar **Authentication > Sign In / Providers > Allow anonymous sign-ins**
 2. aplicar o esquema: `supabase link --project-ref <ref>` e `supabase db push` (ou colar o SQL da migração no **SQL Editor**)
 3. preencher `lib/supabase_config.dart` com a URL e a Publishable key (**Project Settings > API Keys**)
-4. semear as ruas com a **secret key** (nunca vai para o git):
+4. semear as ruas: o jeito simples é colar `supabase/seed.sql` (os 40 trechos reais do centro) no **SQL Editor** e rodar; para uma base maior, gerada pela pipeline, use o seeder com a **secret key** (nunca vai para o git):
 
 ```bash
 python tools/pipeline/export_trechos.py --out trechos.ndjson
