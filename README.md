@@ -71,6 +71,7 @@ python -m unittest discover -s tools/pipeline   # pipeline de trechos e seeder
 - esquema, regras de acesso (RLS), tempo real e limpeza automática ficam em `supabase/migrations/`: o mesmo arquivo cria o banco local e o publicado
 - o app entra com **login anônimo**; cada usuário só cria relato em nome próprio e só mexe na própria presença, e o horário do relato é sempre o do servidor
 - a URL e a `publishable key` do projeto publicado ficam em `lib/supabase_config.dart` (são públicas: o acesso é limitado pelas políticas do banco)
+- `assets/data/quarteiroes.geojson` é um rascunho dos quarteirões do centro (setores por quarteirão, branch `feature/quarteiroes-geojson`): ainda **não é usado** pelo app nem declarado no `pubspec.yaml`
 
 **colocar o projeto publicado no ar** (uma vez, por quem tem acesso ao painel do Supabase):
 
