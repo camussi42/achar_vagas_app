@@ -312,23 +312,46 @@ void main() {
       final autor = await clienteAnonimo();
       final ponto = pontoNovo();
 
+      // O `stream()` do Supabase carrega a lista inicial antes de o canal do
+      // Realtime terminar de assinar, e o pacote nao expoe esse momento: um
+      // relato gravado nesse intervalo nao gera evento. Em vez de um atraso
+      // fixo (que falhava no CI quando o Realtime demorava), o autor grava de
+      // novo a cada poucos segundos ate o evento chegar.
+      final assinado = Completer<void>();
       final chegou = Completer<List<Relato>>();
       final inscricao = RelatosSupabase(cliente: leitor)
           .observarProximos(ponto)
           .listen((relatos) {
+            if (!assinado.isCompleted) assinado.complete();
             if (relatos.isNotEmpty && !chegou.isCompleted) {
               chegou.complete(relatos);
             }
           });
-      // da tempo do canal do Realtime assinar antes da gravacao
-      await Future<void>.delayed(const Duration(seconds: 2));
+      await assinado.future.timeout(const Duration(seconds: 30));
 
-      await autor
-          .from('relatos')
-          .insert(linhaDeRelato(autor.auth.currentUser!.id, ponto));
+      for (
+        var tentativa = 0;
+        tentativa < 8 && !chegou.isCompleted;
+        tentativa++
+      ) {
+        await autor
+            .from('relatos')
+            .insert(linhaDeRelato(autor.auth.currentUser!.id, ponto));
+        await Future.any(<Future<Object?>>[
+          chegou.future,
+          Future<void>.delayed(const Duration(seconds: 5)),
+        ]);
+      }
 
-      final relatos = await chegou.future.timeout(const Duration(seconds: 20));
-      expect(relatos.single.uid, autor.auth.currentUser!.id);
+      expect(
+        chegou.isCompleted,
+        isTrue,
+        reason: 'nenhum relato chegou pelo Realtime em ~40 s',
+      );
+      final relatos = await chegou.future;
+      expect(relatos.map((r) => r.uid).toSet(), <String>{
+        autor.auth.currentUser!.id,
+      });
       await inscricao.cancel();
       await leitor.removeAllChannels();
     });
