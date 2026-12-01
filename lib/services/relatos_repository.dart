@@ -12,7 +12,7 @@ import 'package:achar_vagas_app/geo/geohash.dart';
 import 'package:achar_vagas_app/geo/geo_utils.dart';
 import 'package:achar_vagas_app/geo/trecho_id.dart';
 import 'package:achar_vagas_app/models/relato.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:latlong2/latlong.dart';
 
 /// Valores usados por padrao nas consultas de proximidade.
@@ -26,8 +26,7 @@ const Duration margemJanelaRelatos = Duration(minutes: 1);
 DateTime inicioJanelaRelatos(
   DateTime agora, {
   Duration validade = validadeRelatoPadrao,
-}) =>
-    agora.subtract(validade + margemJanelaRelatos);
+}) => agora.subtract(validade + margemJanelaRelatos);
 
 abstract class RelatosRepository {
   /// Grava um novo relato e devolve o registro com `id`.
@@ -46,44 +45,36 @@ abstract class RelatosRepository {
   });
 }
 
-/// Implementacao no Firestore.
-class RelatosFirestore implements RelatosRepository {
-  RelatosFirestore({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+/// Implementacao no Supabase (issue #60): tabela `relatos`.
+///
+/// O `criado_em` e o `expira_em` sao gravados pelo trigger do banco com o
+/// horario do servidor; o cliente manda so o conteudo do relato.
+class RelatosSupabase implements RelatosRepository {
+  RelatosSupabase({SupabaseClient? cliente})
+    : _cliente = cliente ?? Supabase.instance.client;
 
-  static const String colecao = 'relatos';
+  static const String tabela = 'relatos';
 
-  final FirebaseFirestore _firestore;
+  final SupabaseClient _cliente;
 
   @override
   Future<Relato> criar(Relato relato) async {
-    final referencia =
-        await _firestore.collection(colecao).add(<String, dynamic>{
-      'uid': relato.uid,
-      'trechoId': relato.trechoId.valor,
-      'tipo': relato.tipo.valor,
-      'geo': <String, dynamic>{
-        'geopoint': GeoPoint(relato.ponto.latitude, relato.ponto.longitude),
-        'geohash': relato.geohash,
-        'geohashConsulta': relato.geohashConsulta,
-      },
-      'precisaoM': relato.precisaoM,
-      // Resolvido no servidor: as regras exigem criadoEm == request.time.
-      'criadoEm': FieldValue.serverTimestamp(),
-      // alvo do TTL; as regras aceitam +/- 1 min do horario do servidor.
-      'expiraEm': Timestamp.fromDate(relato.expiraEm),
-    });
-    return Relato(
-      id: referencia.id,
-      uid: relato.uid,
-      trechoId: relato.trechoId,
-      tipo: relato.tipo,
-      ponto: relato.ponto,
-      geohash: relato.geohash,
-      geohashConsulta: relato.geohashConsulta,
-      precisaoM: relato.precisaoM,
-      criadoEm: relato.criadoEm,
-    );
+    final linha = await _cliente
+        .from(tabela)
+        .insert(<String, dynamic>{
+          'uid': relato.uid,
+          'trecho_id': relato.trechoId.valor,
+          'tipo': relato.tipo.valor,
+          'lat': relato.ponto.latitude,
+          'lng': relato.ponto.longitude,
+          'geohash': relato.geohash,
+          'geohash_consulta': relato.geohashConsulta,
+          'precisao_m': relato.precisaoM,
+          'quantidade_vagas': relato.quantidadeVagas,
+        })
+        .select()
+        .single();
+    return relatoDaLinha(linha);
   }
 
   @override
@@ -92,52 +83,45 @@ class RelatosFirestore implements RelatosRepository {
     double raioM = raioConsultaPadraoM,
     int limite = limiteConsultaPadrao,
   }) async {
-    final snapshot = await _consulta(centro, raioM, limite).get();
-    return _filtrar(
-      snapshot.docs.map((doc) => _relatoDeFirestore(doc.id, doc.data())),
-      centro,
-      raioM,
-    );
+    // janela + ordem desc: o limite nao e tomado por historico.
+    final inicio = inicioJanelaRelatos(DateTime.now().toUtc());
+    final linhas = await _cliente
+        .from(tabela)
+        .select()
+        .inFilter('geohash_consulta', _celulas(centro, raioM))
+        .gte('criado_em', inicio.toIso8601String())
+        .order('criado_em', ascending: false)
+        .limit(limite);
+    return _filtrar(linhas.map(relatoDaLinha), centro, raioM);
   }
 
+  /// O Realtime aceita um filtro so (as celulas); a janela de validade e o
+  /// raio exato sao aplicados no cliente.
   @override
   Stream<List<Relato>> observarProximos(
     LatLng centro, {
     double raioM = raioConsultaPadraoM,
     int limite = limiteConsultaPadrao,
-  }) =>
-      _consulta(centro, raioM, limite).snapshots().map(
-            (snapshot) => _filtrar(
-              snapshot.docs
-                  .map((doc) => _relatoDeFirestore(doc.id, doc.data())),
-              centro,
-              raioM,
-            ),
-          );
+  }) => _cliente
+      .from(tabela)
+      .stream(primaryKey: <String>['id'])
+      .inFilter('geohash_consulta', _celulas(centro, raioM))
+      .order('criado_em')
+      .limit(limite)
+      .map((linhas) {
+        final inicio = inicioJanelaRelatos(DateTime.now().toUtc());
+        return _filtrar(
+          linhas.map(relatoDaLinha).where((r) => !r.criadoEm.isBefore(inicio)),
+          centro,
+          raioM,
+        );
+      });
 
-  Query<Map<String, dynamic>> _consulta(
-    LatLng centro,
-    double raioM,
-    int limite,
-  ) {
-    final celulas = geohashCobertura(
-      centro,
-      raioM,
-      precisao: precisaoGeohashConsulta,
-    );
-    // janela + orderBy desc: o limite nao e tomado por historico.
-    // pede o indice composto declarado em `firestore.indexes.json`.
-    final inicio = inicioJanelaRelatos(DateTime.now().toUtc());
-    return _firestore
-        .collection(colecao)
-        .where('geo.geohashConsulta', whereIn: celulas)
-        .where('criadoEm', isGreaterThanOrEqualTo: Timestamp.fromDate(inicio))
-        .orderBy('criadoEm', descending: true)
-        .limit(limite);
-  }
+  List<String> _celulas(LatLng centro, double raioM) =>
+      geohashCobertura(centro, raioM, precisao: precisaoGeohashConsulta);
 }
 
-/// Versao em memoria: usada quando o Firebase nao esta configurado e nos testes.
+/// Versao em memoria: usada no modo demonstracao e nos testes.
 class RelatosMemoria implements RelatosRepository {
   final List<Relato> _relatos = <Relato>[];
   final StreamController<void> _mudancas = StreamController<void>.broadcast();
@@ -162,6 +146,7 @@ class RelatosMemoria implements RelatosRepository {
       geohash: relato.geohash,
       geohashConsulta: relato.geohashConsulta,
       precisaoM: relato.precisaoM,
+      quantidadeVagas: relato.quantidadeVagas,
       criadoEm: relato.criadoEm,
     );
     _relatos.add(salvo);
@@ -174,8 +159,7 @@ class RelatosMemoria implements RelatosRepository {
     LatLng centro, {
     double raioM = raioConsultaPadraoM,
     int limite = limiteConsultaPadrao,
-  }) async =>
-      _proximos(centro, raioM, limite);
+  }) async => _proximos(centro, raioM, limite);
 
   @override
   Stream<List<Relato>> observarProximos(
@@ -188,10 +172,11 @@ class RelatosMemoria implements RelatosRepository {
   }
 
   List<Relato> _proximos(LatLng centro, double raioM, int limite) {
-    final encontrados = _relatos
-        .where((relato) => distanciaM(relato.ponto, centro) <= raioM)
-        .toList()
-      ..sort((a, b) => b.criadoEm.compareTo(a.criadoEm));
+    final encontrados =
+        _relatos
+            .where((relato) => distanciaM(relato.ponto, centro) <= raioM)
+            .toList()
+          ..sort((a, b) => b.criadoEm.compareTo(a.criadoEm));
     return encontrados.take(limite).toList(growable: false);
   }
 
@@ -200,28 +185,28 @@ class RelatosMemoria implements RelatosRepository {
 }
 
 List<Relato> _filtrar(Iterable<Relato> relatos, LatLng centro, double raioM) {
-  final encontrados = relatos
-      .where((relato) => distanciaM(relato.ponto, centro) <= raioM)
-      .toList()
-    ..sort((a, b) => b.criadoEm.compareTo(a.criadoEm));
+  final encontrados =
+      relatos
+          .where((relato) => distanciaM(relato.ponto, centro) <= raioM)
+          .toList()
+        ..sort((a, b) => b.criadoEm.compareTo(a.criadoEm));
   return encontrados;
 }
 
-Relato _relatoDeFirestore(String id, Map<String, dynamic> dados) {
-  final geo = dados['geo'] as Map<String, dynamic>;
-  final ponto = geo['geopoint'] as GeoPoint;
-  final criadoEm = dados['criadoEm'];
-
-  return Relato(
-    id: id,
-    uid: dados['uid'] as String,
-    trechoId: TrechoId.parse(dados['trechoId'] as String),
-    tipo: TipoRelatoTexto.tentarParse(dados['tipo'] as String?) ??
-        TipoRelato.vaga,
-    ponto: LatLng(ponto.latitude, ponto.longitude),
-    geohash: geo['geohash'] as String,
-    geohashConsulta: geo['geohashConsulta'] as String,
-    precisaoM: (dados['precisaoM'] as num?)?.toDouble(),
-    criadoEm: criadoEm is Timestamp ? criadoEm.toDate() : DateTime.now().toUtc(),
-  );
-}
+/// Converte uma linha da tabela `relatos` (issue #60).
+Relato relatoDaLinha(Map<String, dynamic> linha) => Relato(
+  id: linha['id'] as String,
+  uid: linha['uid'] as String,
+  trechoId: TrechoId.parse(linha['trecho_id'] as String),
+  tipo:
+      TipoRelatoTexto.tentarParse(linha['tipo'] as String?) ?? TipoRelato.vaga,
+  ponto: LatLng(
+    (linha['lat'] as num).toDouble(),
+    (linha['lng'] as num).toDouble(),
+  ),
+  geohash: linha['geohash'] as String,
+  geohashConsulta: linha['geohash_consulta'] as String,
+  precisaoM: (linha['precisao_m'] as num?)?.toDouble(),
+  quantidadeVagas: (linha['quantidade_vagas'] as num?)?.toInt(),
+  criadoEm: DateTime.parse(linha['criado_em'] as String).toUtc(),
+);

@@ -1,18 +1,15 @@
 version: '3.8'
+# App Flutter web em http://localhost:5000.
+#
+# O banco agora e o Supabase (issue #60): o local sobe pelo proprio CLI, que ja
+# usa Docker (`supabase start`, painel em http://localhost:54323). Para o app
+# usar esse banco, exporte antes as variaveis do `supabase status`:
+#
+#   SUPABASE_URL=http://localhost:54321 \
+#   SUPABASE_PUBLISHABLE_KEY=<Publishable key> docker-compose up --build
+#
+# Sem as variaveis o app usa o projeto publicado do `lib/supabase_config.dart`.
 services:
-  firebase:
-    build:
-      context: .
-      dockerfile: docker/firebase/Dockerfile
-    volumes:
-      - ./:/workspace
-      - ./emulator-data:/workspace/emulator-data
-    ports:
-      - "8080:8080"
-      - "9099:9099"
-      - "4000:4000"
-    # espaco para o firebase exportar emulator-data/ na saida (o padrao sao 10s)
-    stop_grace_period: 30s
   flutter:
     build:
       context: .
@@ -24,7 +21,7 @@ services:
       - "5000:5000"
     environment:
       - PUB_HOSTED_URL=https://pub.dev
-    depends_on:
-      - firebase
+      - SUPABASE_URL=${SUPABASE_URL:-}
+      - SUPABASE_PUBLISHABLE_KEY=${SUPABASE_PUBLISHABLE_KEY:-}
     stdin_open: true
     tty: true

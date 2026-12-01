@@ -3,7 +3,7 @@
 //
 // Trechos REAIS do Overture Maps (tema transporte) no centro de
 // Campo Mourao/PR, release 2026-08-19.0. Usados apenas no
-// modo demonstracao (sem Firebase) e nos testes.
+// modo demonstracao (sem backend) e nos testes.
 const List<Map<String, dynamic>> trechosDemoGerado = <Map<String, dynamic>>[
   <String, dynamic>{
     'id': 'gers:f231bb87-2926-407e-8aa6-6fdb951a93bf',

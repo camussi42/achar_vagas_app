@@ -59,17 +59,10 @@ class TrechoEstado {
     return 'Área aproximada (~${raioM.round()} m)';
   }
 
-  /// `true` quando o detalhe de toque deve mostrar o botao de rota.
-  ///
-  /// Sempre [true] para camadas de toque: o botao abre a rota ate o ponto do
-  /// trecho ate que o relato chegue, ate que o usuario decida ir (issue #48).
-  bool get mostrarBotaoIrAteAqui => true;
-
   @override
   String toString() =>
       'TrechoEstado(${id.valor}, ${estado.rotulo}, linha: ${linha.length})';
 }
-
 
 /// Monta as camadas do mapa a partir dos trechos conhecidos, dos estados
 /// agregados por trecho e do ponto do relato mais recente de cada trecho.

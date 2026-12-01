@@ -3,7 +3,7 @@
 /// O app nunca mantem malha viaria propria: cada resolvedor consulta uma base
 /// global (Overture/GERS) ou cai para uma area aproximada (geohash). A cascata
 /// garante que **sempre** exista um trecho, mesmo em ruas que ainda nao foram
-/// importadas para o Firestore.
+/// importadas para o Supabase.
 library;
 
 import 'package:achar_vagas_app/models/trecho.dart';
@@ -39,7 +39,7 @@ class TrechoResolverCascata implements TrechoResolver {
       try {
         final trecho = await resolvedor.resolver(ponto);
         if (trecho != null) return trecho;
-      } on Exception catch (_) {
+      } catch (_) {
         // Sem chave/API/rede: segue para o proximo resolvedor.
         continue;
       }

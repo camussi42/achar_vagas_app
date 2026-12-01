@@ -3,8 +3,8 @@
 # Tres checagens independentes em todo PR e em todo push na main: analyze,
 # suite do flutter e testes da pipeline. A branch protection da main exige as
 # tres verdes para merge; sem ela o PR quebrado entra (foi assim que o #27
-# fechou sem o codigo na main). As `firestore.rules` no emulador (java/node)
-# ficam no workflow separado `regras-firestore.yml` (issue #39).
+# fechou sem o codigo na main). O banco (Supabase local,
+# Docker) fica no workflow separado `banco-supabase.yml` (issue #60).
 name: ci
 
 on:
@@ -34,6 +34,9 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
+          # mesma versao do docker/flutter/Dockerfile: o `pubspec.lock` foi gerado
+          # com ela, e o `stable` solto (3.50+) quebra o `--enforce-lockfile`
+          flutter-version: 3.47.5
           cache: true
 
       # `--enforce-lockfile`: usa o `pubspec.lock` versionado e falha se ele
@@ -50,11 +53,14 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
+          # mesma versao do docker/flutter/Dockerfile: o `pubspec.lock` foi gerado
+          # com ela, e o `stable` solto (3.50+) quebra o `--enforce-lockfile`
+          flutter-version: 3.47.5
           cache: true
 
       - run: flutter pub get --enforce-lockfile
-      # suite completa de `test/` (unidades e widgets); `test_emulador/` fica
-      # de fora de proposito — aquela precisa do emulador e roda na issue #39
+      # suite completa de `test/` (unidades e widgets); `test_supabase/` fica
+      # de fora de proposito — aquela precisa do banco e roda no `banco-supabase.yml`
       - run: flutter test
 
   pipeline:

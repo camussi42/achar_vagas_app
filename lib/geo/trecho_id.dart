@@ -15,7 +15,7 @@
 /// - `gh:<geohash>` -> fallback universal, quando ainda nao ha malha conhecida
 ///   para aquele ponto (funciona em qualquer lugar do planeta).
 ///
-/// O formato e validado tambem em `firestore.rules`; manter os dois em sincronia
+/// O formato e validado tambem no banco (`trecho_id_valido` em supabase/migrations); manter em sincronia
 /// e o que garante que nenhum cliente grave um id inventado.
 library;
 
@@ -91,13 +91,13 @@ class TrechoId {
   );
 
   /// Formato completo de `trechoId`. Este MESMO texto aparece em
-  /// `firestore.rules` — os testes de contrato comparam os dois.
+  /// `supabase/migrations` — os testes de contrato comparam os dois.
   static final RegExp _formatoValido = RegExp(
     r'^(gers:([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})'
     r'(@[0-9.]+:[0-9.]+)?|gh:[0-9a-z]{6,9})$',
   );
 
-  /// Expressao regular equivalente a de `firestore.rules` (fonte unica de
+  /// Expressao regular equivalente a do banco (`trecho_id_valido`, fonte unica de
   /// verdade usada nos testes de contrato).
   static String get padraoRegex => _formatoValido.pattern;
 
@@ -123,7 +123,7 @@ class TrechoId {
   /// `true` quando o segmento foi recortado em um lado de quadra.
   bool get dividido => inicioLr != null && fimLr != null;
 
-  /// Representacao canonica gravada no Firestore.
+  /// Representacao canonica gravada no banco.
   String get valor {
     if (!canonico) return 'gh:$chave';
     if (!dividido) return 'gers:$chave';

@@ -1,0 +1,75 @@
+# Publica o app web no GitHub Pages (issue #61).
+#
+# O professor pediu para sair do Firebase Hosting: o site agora e o
+# `flutter build web` servido pelo GitHub Pages. Firestore/Auth continuam no
+# Firebase (a troca do backend e a issue #60); so quem serve o HTML/JS mudou.
+#
+# Em PR o job `build` roda sozinho (confere que o build com o base-href do Pages
+# nao quebra); em push na `main` (ou disparo manual) o `deploy` publica.
+#
+# Uma vez so, nas configuracoes do repositorio (precisa de admin):
+# Settings > Pages > Build and deployment > Source = "GitHub Actions".
+name: pages
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# um deploy por vez e o ultimo push vence; em PR, push novo cancela o build velho
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # pinada por commit: o SonarCloud (githubactions:S7637) exige o SHA cheio
+      # das actions de terceiros; a tag fica no comentario.
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          # mesma versao do docker/flutter/Dockerfile: o `pubspec.lock` foi gerado
+          # com ela, e o `stable` solto (3.50+) quebra o `--enforce-lockfile`
+          flutter-version: 3.47.5
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+
+      # o Pages serve o projeto em https://<dono>.github.io/<repositorio>/, nao
+      # na raiz: sem o base-href o index.html busca o JS em /main.dart.js e da 404
+      - name: flutter build web
+        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+
+      # o Pages nao tem rewrite de SPA: um link direto/F5 numa rota interna cairia
+      # no 404 do GitHub. Com o 404.html igual ao index o app sobe do mesmo jeito.
+      - run: cp build/web/index.html build/web/404.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    name: deploy
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

@@ -1,15 +1,15 @@
-/// Acesso aos trechos de rua canonicos (base global importada para o Firestore
+/// Acesso aos trechos de rua canonicos (base global importada para o Supabase
 /// pela pipeline em `tools/pipeline`).
 ///
-/// O app **nunca** escreve em `trechos`: a colecao e populada pela pipeline
-/// (Admin SDK) e as regras do Firestore bloqueiam escrita de cliente. Assim a
+/// O app **nunca** escreve em `trechos`: a tabela e populada pela pipeline
+/// (chave de servico) e o RLS bloqueia escrita de cliente. Assim a
 /// geometria e o nome de rua nao podem ser forjados por um usuario.
 library;
 
 import 'package:achar_vagas_app/geo/geohash.dart';
 import 'package:achar_vagas_app/geo/trecho_id.dart';
 import 'package:achar_vagas_app/models/trecho.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:latlong2/latlong.dart';
 
 abstract class TrechosRepository {
@@ -21,16 +21,15 @@ abstract class TrechosRepository {
   });
 }
 
-/// Consulta por `whereIn` nos geohashes de [precisaoGeohashConsulta].
-///
-/// E o padrao GeoFire: uma igualdade por celula em vez de consulta espacial.
-class TrechosFirestore implements TrechosRepository {
-  TrechosFirestore({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+/// Implementacao no Supabase (issue #60): tabela `trechos`, uma igualdade por
+/// celula de geohash (`in`) em vez de consulta espacial.
+class TrechosSupabase implements TrechosRepository {
+  TrechosSupabase({SupabaseClient? cliente})
+    : _cliente = cliente ?? Supabase.instance.client;
 
-  static const String colecao = 'trechos';
+  static const String tabela = 'trechos';
 
-  final FirebaseFirestore _firestore;
+  final SupabaseClient _cliente;
 
   @override
   Future<List<Trecho>> candidatosProximos(
@@ -43,20 +42,16 @@ class TrechosFirestore implements TrechosRepository {
       raioM,
       precisao: precisaoGeohashConsulta,
     );
-    final snapshot = await _firestore
-        .collection(colecao)
-        .where('geohash', whereIn: celulas)
-        .limit(limite)
-        .get();
-
-    return snapshot.docs
-        .map((doc) => _trechoDeFirestore(doc.id, doc.data()))
-        .toList(growable: false);
+    final linhas = await _cliente
+        .from(tabela)
+        .select()
+        .inFilter('geohash_consulta', celulas)
+        .limit(limite);
+    return linhas.map(trechoDaLinha).toList(growable: false);
   }
 }
 
-/// Versao em memoria: usada quando o Firebase nao esta configurado
-/// (`flutter run` sem `flutterfire configure`) e nos testes.
+/// Versao em memoria: usada no modo demonstracao e nos testes.
 class TrechosMemoria implements TrechosRepository {
   TrechosMemoria([Iterable<Trecho> semente = const <Trecho>[]]) {
     for (final trecho in semente) {
@@ -85,38 +80,41 @@ class TrechosMemoria implements TrechosRepository {
       raioM,
       precisao: precisaoGeohashConsulta,
     ).toSet();
-    final encontrados = _trechos
-        .where((trecho) => celulas.contains(trecho.geohash))
-        .toList()
-      ..sort((a, b) => a.distanciaDe(centro).compareTo(b.distanciaDe(centro)));
+    final encontrados =
+        _trechos.where((trecho) => celulas.contains(trecho.geohash)).toList()
+          ..sort(
+            (a, b) => a.distanciaDe(centro).compareTo(b.distanciaDe(centro)),
+          );
     return encontrados.take(limite).toList(growable: false);
   }
 }
 
-Trecho _trechoDeFirestore(String id, Map<String, dynamic> dados) {
-  final centroide = dados['centroide'] as GeoPoint;
+/// Converte uma linha da tabela `trechos` (issue #60).
+Trecho trechoDaLinha(Map<String, dynamic> linha) {
   final geometria = <LatLng>[
-    for (final vertice in (dados['geometria'] as List<dynamic>? ?? const []))
-      if (vertice is GeoPoint)
-        LatLng(vertice.latitude, vertice.longitude)
-      else
-        LatLng(
-          ((vertice as List<dynamic>)[0] as num).toDouble(),
-          (vertice[1] as num).toDouble(),
-        ),
+    for (final vertice in (linha['geometria'] as List<dynamic>? ?? const []))
+      LatLng(
+        ((vertice as List<dynamic>)[0] as num).toDouble(),
+        (vertice[1] as num).toDouble(),
+      ),
   ];
-  final atualizadoEm = dados['atualizadoEm'];
+  final atualizadoEm = linha['atualizado_em'];
 
   return Trecho(
-    id: TrechoId.parse(id),
-    via: dados['via'] as String?,
-    classe: dados['classe'] as String?,
-    municipio: dados['municipio'] as String?,
-    uf: dados['uf'] as String?,
+    id: TrechoId.parse(linha['id'] as String),
+    via: linha['via'] as String?,
+    classe: linha['classe'] as String?,
+    municipio: linha['municipio'] as String?,
+    uf: linha['uf'] as String?,
     geometria: geometria,
-    centroide: LatLng(centroide.latitude, centroide.longitude),
-    geohash: dados['geohashConsulta'] as String,
-    release: dados['release'] as String?,
-    atualizadoEm: atualizadoEm is Timestamp ? atualizadoEm.toDate() : null,
+    centroide: LatLng(
+      (linha['centroide_lat'] as num).toDouble(),
+      (linha['centroide_lng'] as num).toDouble(),
+    ),
+    geohash: linha['geohash_consulta'] as String,
+    release: linha['release'] as String?,
+    atualizadoEm: atualizadoEm is String
+        ? DateTime.tryParse(atualizadoEm)
+        : null,
   );
 }

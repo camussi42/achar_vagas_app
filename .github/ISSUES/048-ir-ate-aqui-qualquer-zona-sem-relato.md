@@ -8,38 +8,29 @@ o que muda:
 
 - `lib/ui/camadas_mapa.dart`: `combinar` agora inclui todos os trechos
   resolvidos da consulta (com ou sem relato), não apenas os que têm relato
-  válido. Zonas sem relato ficam com estado `desconhecido` e são toque-áveis,
-  mas não são pintadas com cor de relato (mantém o neutro na legenda). Cada
-  zona ganha `mostrarBotaoIrAteAqui => true` para o botão de rota aparecer.
-- `lib/ui/camadas_mapa.dart`: `TrechoEstado.mostrarBotaoIrAteAqui` novo getter
-  que retorna sempre `true` — o botão "Ir até aqui" aparece em toda zona
-  tocada, inclusive sem relato (issue #48).
-- `lib/ui/tela_mapa.dart`: `_polylines` e `_circles` deixam de filtrar por
-  `resumo.temRelato`, de modo que zonas sem relato são pintadas em neutro e
-  continuam toque-áveis (hit target) para abrir o detalhe.
-- `lib/ui/tela_mapa.dart`: `_abrirDetalheDe` abre o detalhe para qualquer zona
-  tocada (com ou sem relato); o botão de rota fecha a folha antes de enviar o
-  destino para o app de mapas.
-- `lib/ui/detalhe_trecho.dart`: `mostrarDetalheTrecho` recebe `AmbienteApp`;
-  `DetalheTrecho` mostra "Sem relato" quando `resumo.temRelato` é falso e o
-  botão de rota fecha a folha antes de chamar `ambiente.rota.abrir`.
-- `lib/ui/detalhe_trecho.dart`: `_abrirRota` abre a rota até o centro da zona
-  tocada; se não houver app de mapas, mostra aviso na tela.
-- `lib/ui/detalhe_trecho.dart`: `DetalheTrecho` recebe `AmbienteApp` para
-  acessar `rota` sem depender de callback passado pela tela.
-- `README.md`: tocar em qualquer zona (pintada ou não) abre o detalhe; o botão
-  "Ir até aqui" aparece em qualquer zona/setor, até sem relato.
-- `test/camadas_mapa_test.dart`: `combinar` agora devolve camada neutra para
-  trecho sem relato (toque-ável, não pintada).
-- `test/detalhe_trecho_test.dart`: novo teste de zona sem relato com botão de
-  rota.
-- `test/tela_mapa_test.dart`: novo teste "toque em uma zona sem relato mostra
-  o detalhe com o botão de rota".
+  válido. Trecho sem relato vira camada com estado `desconhecido`.
+- `lib/ui/tela_mapa.dart`: a linha (ou círculo) de trecho sem relato é
+  desenhada **transparente**: o mapa continua sem cor onde não há relato, mas
+  o toque acerta a geometria e abre o detalhe. Trecho com relato não muda.
+- o detalhe (`lib/ui/detalhe_trecho.dart`) não mudou: a tela sempre passa o
+  `onIrAteAqui`, então o botão aparece em toda zona tocada; sem relato a folha
+  já mostrava "Nenhum relato válido agora". A folha fecha antes de sair para o
+  app de mapas e o aviso "Nenhum app de mapas" aparece sobre o mapa.
+- `README.md`: tocar em qualquer trecho abre o detalhe, com ou sem relato.
+- testes: `combinar` devolve camada neutra para trecho sem relato
+  (`test/camadas_mapa_test.dart`); em `test/tela_mapa_test.dart`, rua sem
+  relato fica transparente e o toque abre o detalhe com a rota até o
+  centroide, área aproximada sem relato idem, e sem app de mapas o aviso
+  aparece sem erro.
+
+fora do escopo:
+
+- a camada de polígonos dos setores (#47) ainda não existe; quando existir,
+  segue o mesmo padrão (polígono transparente sem relato, com hit test).
 
 como testar:
 
-1. `flutter test test/camadas_mapa_test.dart test/detalhe_trecho_test.dart test/tela_mapa_test.dart`
-2. `flutter analyze` (limpo)
-3. no app: `docker-compose up --build`, abrir http://localhost:5000, tocar em
-   uma zona sem relato (círculo/linha neutra) e confirmar que o detalhe abre
-   com "Sem relato" e o botão "Ir até aqui" abre a rota no app de mapas.
+1. `flutter test` e `flutter analyze`
+2. no app publicado, tocar numa rua do centro sem cor: a folha abre com
+   "Nenhum relato válido agora" e o "Ir até aqui" abre a rota até o meio da rua
+3. tocar numa rua pintada: comportamento igual ao de antes

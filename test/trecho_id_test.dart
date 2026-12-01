@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// O MESMO texto de regex vive em tres lugares:
 ///
 ///   - app      -> `TrechoId.padraoRegex` (lib/geo/trecho_id.dart)
-///   - server   -> funcao `trechoIdValido` (firestore.rules)
+///   - banco    -> funcao `trecho_id_valido` (supabase/migrations)
 ///   - pipeline -> `PADRAO_TRECHO_ID` (tools/pipeline/trechos.py)
 ///
 /// O teste que le os tres arquivos e compara o texto roda em
@@ -97,7 +97,7 @@ void main() {
 
     test('normaliza hash em maiusculas para minusculas', () {
       // Mesma regra do id GERS: o valor gravado e sempre minusculo, porque as
-      // regras do Firestore e a pipeline so aceitam minusculas.
+      // o banco e a pipeline so aceitam minusculas.
       expect(TrechoId.geohash('6GDZ0PH').valor, 'gh:6gdz0ph');
     });
 
@@ -164,7 +164,7 @@ void main() {
     });
   });
 
-  group('padraoRegex (contrato com as regras do Firestore)', () {
+  group('padraoRegex (contrato com o banco)', () {
     test('aceita todo id que o app gera', () {
       final regex = RegExp(TrechoId.padraoRegex);
 

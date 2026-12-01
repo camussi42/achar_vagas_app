@@ -5,6 +5,7 @@ import 'package:achar_vagas_app/geo/trecho_id.dart';
 import 'package:achar_vagas_app/models/relato.dart';
 import 'package:achar_vagas_app/models/trecho.dart';
 import 'package:achar_vagas_app/services/localizacao.dart';
+import 'package:achar_vagas_app/services/presencas_repository.dart';
 import 'package:achar_vagas_app/services/relatos_repository.dart';
 import 'package:achar_vagas_app/services/rota.dart';
 import 'package:achar_vagas_app/services/trechos_repository.dart';
@@ -20,7 +21,7 @@ import 'package:latlong2/latlong.dart';
 import 'apoio/tiles_falsos.dart';
 
 /// tela do mapa (issues #3, #12, #13, #29 e #30) com repositorios em memoria,
-/// tiles falsos e posicao controlada: nada de rede, GPS real ou Firebase.
+/// tiles falsos e posicao controlada: nada de rede, GPS real ou Supabase.
 ///
 /// os fakes registram as chamadas de `abrirConfiguracoes*` (aviso de
 /// localizacao indisponivel) e falham de proposito para exercitar as faixas de
@@ -44,27 +45,26 @@ void main() {
         ],
       );
 
-  /// [usandoFirebase] e [motivo] controlam o aviso do topo do mapa (issue #29)
+  /// [usandoBackend] e [motivo] controlam o aviso do topo do mapa (issue #29)
   /// e os repositorios podem ser trocados por fakes que falham; [rota] e o
   /// duble do encaminhamento para o app de mapas (issue #27).
-  /// [ambiente] substitui o grafo de dependencias completo (issue #48).
   AmbienteApp ambienteCom({
     required LocalizacaoService localizacao,
     RelatosRepository? relatos,
     TrechosRepository? trechos,
-    bool usandoFirebase = false,
-    MotivoSemFirebase motivo = MotivoSemFirebase.naoConfigurado,
+    PresencasRepository? presencas,
+    bool usandoBackend = false,
+    MotivoSemBackend motivo = MotivoSemBackend.naoConfigurado,
     RotaService rota = const RotaUrlLauncher(),
-    AmbienteApp? ambiente,
   }) =>
-      ambiente ??
       AmbienteApp(
-        usandoFirebase: usandoFirebase,
+        usandoBackend: usandoBackend,
         uid: 'teste',
-        motivoSemFirebase: usandoFirebase ? null : motivo,
+        motivoSemBackend: usandoBackend ? null : motivo,
         localizacao: localizacao,
         relatos: relatos ?? RelatosMemoria(),
         trechos: trechos ?? TrechosMemoria(),
+        presencas: presencas ?? PresencasMemoria(),
         rota: rota,
       );
 
@@ -261,6 +261,10 @@ void main() {
 
     await tester.tap(find.widgetWithText(FilledButton, 'Tem vaga'));
     await tester.pump();
+    // #58: a pergunta de quantidade de vagas abre antes de gravar; responde 4.
+    await tester.enterText(find.byType(TextField), '4');
+    await tester.tap(find.widgetWithText(FilledButton, 'Salvar'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
 
     expect(relatos.todos, hasLength(1));
@@ -271,6 +275,7 @@ void main() {
     expect(relato.trechoId, TrechoId.overture(uuid));
     expect(relato.trechoId.canonico, isTrue);
     expect(relato.geohash, hasLength(9));
+    expect(relato.quantidadeVagas, 4);
     expect(find.textContaining('Rua São Paulo'), findsOneWidget);
   });
 
@@ -287,11 +292,15 @@ void main() {
 
     await tester.tap(find.widgetWithText(FilledButton, 'Lotado'));
     await tester.pump();
+    // #58: "Pular" grava o relato sem quantidade de vagas.
+    await tester.tap(find.widgetWithText(TextButton, 'Pular'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
 
     expect(relatos.todos, hasLength(1));
     final relato = relatos.todos.single;
     expect(relato.tipo, TipoRelato.lotado);
+    expect(relato.quantidadeVagas, isNull);
     expect(relato.trechoId.canonico, isFalse);
     expect(relato.trechoId.geohash, isNotNull);
     expect(find.textContaining('área aproximada'), findsOneWidget);
@@ -324,7 +333,7 @@ void main() {
       tester,
       ambienteCom(
         localizacao: const LocalizacaoFixa(centroCampoMourao),
-        motivo: MotivoSemFirebase.semConexao,
+        motivo: MotivoSemBackend.semConexao,
       ),
     );
 
@@ -334,13 +343,13 @@ void main() {
     expect(find.byKey(chaveFaixaSemDados), findsNothing);
   });
 
-  testWidgets('ambiente firebase nao mostra a faixa de demonstracao',
+  testWidgets('ambiente com backend nao mostra a faixa de demonstracao',
       (tester) async {
     await abrir(
       tester,
       ambienteCom(
         localizacao: const LocalizacaoFixa(centroCampoMourao),
-        usandoFirebase: true,
+        usandoBackend: true,
       ),
     );
 
@@ -354,7 +363,7 @@ void main() {
       tester,
       ambienteCom(
         localizacao: const LocalizacaoFixa(centroCampoMourao),
-        usandoFirebase: true,
+        usandoBackend: true,
         relatos: _RelatosQueFalham(),
       ),
     );
@@ -371,7 +380,7 @@ void main() {
       tester,
       ambienteCom(
         localizacao: const LocalizacaoFixa(centroCampoMourao),
-        usandoFirebase: true,
+        usandoBackend: true,
         trechos: _TrechosQueFalham(),
       ),
     );
@@ -505,43 +514,94 @@ void main() {
     );
   });
 
-  testWidgets(
-      'toque em uma zona sem relato mostra o detalhe com o botao de rota',
-      (tester) async {
-    // um trecho de zona (fallback geohash, sem relato): e tocável e o botao de
-    // rota aparece mesmo sem relato.
-    final zona = Trecho.aproximado(pontoFixo);
-    final ambiente = AmbienteApp(
-      usandoFirebase: false,
-      uid: 'teste',
-      localizacao: const _LocalizacaoNula(),
-      relatos: RelatosMemoria(),
-      trechos: TrechosMemoria(<Trecho>[zona]),
-      rota: _RotaFalsa(),
-    );
-    await abrir(
-      tester,
-      ambienteCom(
-        localizacao: const _LocalizacaoNula(),
-        trechos: ambiente.trechos,
-        ambiente: ambiente,
-      ),
-    );
+  group('issue #48: ir ate aqui em trecho sem relato', () {
+    testWidgets('rua sem relato fica sem cor, mas o toque abre o detalhe',
+        (tester) async {
+      final rota = _RotaFalsa();
+      await abrir(
+        tester,
+        ambienteCom(
+          localizacao: const _LocalizacaoNula(),
+          trechos: TrechosMemoria(<Trecho>[trechoDeTeste(pontoFixo)]),
+          rota: rota,
+        ),
+      );
 
-    // tocar no centro da celula do geohash (circulo neutro, sem relato).
-    final celula = geohashCaixa(zona.id.chave);
-    await tester.tapAt(naTela(tester, celula.centro));
-    await tester.pumpAndSettle();
+      // a linha existe para o toque, mas sem cor (o mapa nao "inventa" estado)
+      final linhas = tester
+          .widget<PolylineLayer<String>>(find.byType(PolylineLayer<String>))
+          .polylines;
+      expect(linhas, hasLength(1));
+      expect(linhas.single.color, Colors.transparent);
 
-    expect(find.byKey(chaveDetalheTrecho), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(chaveDetalheTrecho),
-        matching: find.textContaining('Sem relato'),
-      ).evaluate().isNotEmpty,
-      isTrue,
-    );
-    expect(find.byKey(chaveBotaoIrAteTrecho), findsOneWidget);
+      await tester.tapAt(naTela(tester, pontoFixo));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chaveDetalheTrecho), findsOneWidget);
+      expect(find.text('Rua São Paulo'), findsOneWidget);
+      expect(find.text('Nenhum relato válido agora'), findsOneWidget);
+      expect(find.textContaining('Relato mais recente'), findsNothing);
+
+      await tester.tap(find.byKey(chaveBotaoIrAteTrecho));
+      await tester.pumpAndSettle();
+
+      // destino e o centroide da rua; a folha fecha antes de sair para o app
+      expect(rota.chamadas, 1);
+      expect(rota.destino, pontoFixo);
+      expect(rota.rotulo, 'Rua São Paulo');
+      expect(find.byKey(chaveDetalheTrecho), findsNothing);
+    });
+
+    testWidgets('area aproximada sem relato tambem abre o detalhe com rota',
+        (tester) async {
+      final zona = Trecho.aproximado(pontoFixo);
+      final rota = _RotaFalsa();
+      await abrir(
+        tester,
+        ambienteCom(
+          localizacao: const _LocalizacaoNula(),
+          trechos: TrechosMemoria(<Trecho>[zona]),
+          rota: rota,
+        ),
+      );
+
+      final celula = geohashCaixa(zona.id.chave);
+      await tester.tapAt(naTela(tester, celula.centro));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(chaveDetalheTrecho), findsOneWidget);
+      expect(find.text('Nenhum relato válido agora'), findsOneWidget);
+
+      await tester.tap(find.byKey(chaveBotaoIrAteTrecho));
+      await tester.pumpAndSettle();
+      expect(rota.chamadas, 1);
+      expect(rota.destino, celula.centro);
+    });
+
+    testWidgets('sem app de mapas o aviso aparece na tela, sem erro',
+        (tester) async {
+      final rota = _RotaFalsa(abre: false);
+      await abrir(
+        tester,
+        ambienteCom(
+          localizacao: const _LocalizacaoNula(),
+          trechos: TrechosMemoria(<Trecho>[trechoDeTeste(pontoFixo)]),
+          rota: rota,
+        ),
+      );
+
+      await tester.tapAt(naTela(tester, pontoFixo));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(chaveBotaoIrAteTrecho));
+      await tester.pumpAndSettle();
+
+      expect(rota.chamadas, 1);
+      expect(
+        find.text('Nenhum app de mapas disponível para abrir a rota.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 

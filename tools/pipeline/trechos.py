@@ -1,5 +1,5 @@
 """Converte segmentos do Overture Maps (`theme=transportation`, `type=segment`)
-em documentos de trecho do Firestore.
+em linhas da tabela `trechos` do Supabase.
 
 Regras do formato (as mesmas que o app valida em `lib/geo/trecho_id.dart`):
 
@@ -27,7 +27,7 @@ ID_UUID = re.compile(
 #: Formato do id do documento gravado em `trechos`.
 #:
 #: MESMO texto de `TrechoId.padraoRegex` (lib/geo/trecho_id.dart) e da funcao
-#: `trechoIdValido` (firestore.rules). O teste de contrato em
+#: `trecho_id_valido` (supabase/migrations). O teste de contrato em
 #: `test_pipeline.py` compara os tres arquivos entre si.
 PADRAO_TRECHO_ID = re.compile(
     r"^(gers:([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
@@ -82,7 +82,7 @@ def comprimento_m(pontos: list[list[float]]) -> float:
 
 @dataclass(frozen=True)
 class Trecho:
-    """Trecho pronto para virar documento no Firestore."""
+    """Trecho pronto para virar linha da tabela `trechos`."""
 
     id: str
     via: str | None
@@ -93,7 +93,7 @@ class Trecho:
     release: str | None
 
     def para_documento(self) -> dict[str, Any]:
-        """Corpo do documento `trechos/{id}` no Firestore."""
+        """Documento neutro do trecho (o seeder converte para a linha da tabela)."""
         return {
             "id": self.id,
             "via": self.via,
@@ -106,7 +106,7 @@ class Trecho:
 
 
 def _para_lat_lng(pontos: list[list[float]]) -> list[list[float]]:
-    """Converte `[lng, lat]` (Overture/GeoJSON) para `[lat, lng]` (Firestore/app)."""
+    """Converte `[lng, lat]` (Overture/GeoJSON) para `[lat, lng]` (banco/app)."""
     return [[round(p[1], 7), round(p[0], 7)] for p in pontos]
 
 
@@ -119,7 +119,7 @@ def _centroide(geometria: list[list[float]]) -> list[float]:
 def simplificar(
     pontos: list[list[float]], tolerancia_graus: float
 ) -> list[list[float]]:
-    """Douglas-Peucker sobre `[[lng, lat], ...]` (reduz o documento no Firestore)."""
+    """Douglas-Peucker sobre `[[lng, lat], ...]` (reduz a linha gravada no banco)."""
     if len(pontos) <= 2 or tolerancia_graus <= 0:
         return list(pontos)
 
