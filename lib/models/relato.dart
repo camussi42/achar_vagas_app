@@ -11,14 +11,14 @@ import 'package:achar_vagas_app/geo/geohash.dart';
 import 'package:achar_vagas_app/geo/trecho_id.dart';
 import 'package:latlong2/latlong.dart';
 
-/// validade do relato para pintar o mapa e prazo da politica de TTL da
+/// validade do relato para pintar o mapa e prazo da limpeza da
 /// colecao `relatos` (o mesmo valor vira o campo `expiraEm`).
 const Duration validadeRelatoPadrao = Duration(minutes: 20);
 
 enum TipoRelato { vaga, lotado, saindo }
 
 extension TipoRelatoTexto on TipoRelato {
-  /// Valor gravado no Firestore (validado tambem em `firestore.rules`).
+  /// Valor gravado no banco (validado tambem na tabela `relatos`).
   String get valor => switch (this) {
         TipoRelato.vaga => 'vaga',
         TipoRelato.lotado => 'lotado',

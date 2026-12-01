@@ -1,4 +1,4 @@
-/// Resolvedor canonico: usa a malha global importada para o Firestore
+/// Resolvedor canonico: usa a malha global importada para o Supabase
 /// (tema `transportation` do Overture Maps, ids GERS).
 ///
 /// O trecho escolhido e o segmento cuja linha esta mais perto do ponto, dentro

@@ -1,4 +1,4 @@
-/// Geometria pura (sem dependencia de Firebase), usada para snap de ponto em
+/// Geometria pura (sem dependencia de backend), usada para snap de ponto em
 /// trecho de rua, distancias e caixas envolventes.
 library;
 

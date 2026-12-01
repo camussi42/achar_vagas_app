@@ -1,0 +1,65 @@
+# Banco no Supabase local (issue #60): esquema, politicas de RLS e os
+# repositorios do app contra um Postgres de verdade.
+#
+# Substitui o `regras-firestore.yml` (#39): os mesmos casos que as
+# `firestore.rules` cobriam agora rodam em `test_supabase/`. O `supabase start`
+# aplica `supabase/migrations/` do zero a cada execucao; se a migracao quebrar,
+# o job falha antes dos testes.
+name: banco supabase
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: banco-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  supabase:
+    name: politicas e repositorios no supabase local
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # pinada por commit: o SonarCloud (githubactions:S7637) exige o SHA cheio
+      # das actions de terceiros; a tag fica no comentario.
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.5.0
+
+      # so o que o app usa: banco, API (PostgREST), auth anonimo e Realtime
+      - name: supabase start
+        run: >
+          supabase start
+          -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta
+
+      # nomes novos (publishable/secret) ou legados (anon/service_role),
+      # conforme a versao do CLI
+      - name: variaveis do supabase local
+        run: |
+          eval "$(supabase status -o env)"
+          echo "SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
+          echo "SUPABASE_PUBLISHABLE_KEY=${ANON_KEY:-$PUBLISHABLE_KEY}" >> "$GITHUB_ENV"
+          echo "::add-mask::${SERVICE_ROLE_KEY:-$SECRET_KEY}"
+          echo "SUPABASE_SECRET_KEY=${SERVICE_ROLE_KEY:-$SECRET_KEY}" >> "$GITHUB_ENV"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          # mesma versao do docker/flutter/Dockerfile: o `pubspec.lock` foi gerado
+          # com ela, e o `stable` solto (3.50+) quebra o `--enforce-lockfile`
+          flutter-version: 3.47.5
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test test_supabase
+
+      - name: supabase stop
+        if: always()
+        run: supabase stop --no-backup

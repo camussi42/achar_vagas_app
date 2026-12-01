@@ -2,7 +2,7 @@
 
 Exemplos:
 
-    # baixa o bbox do centro de Campo Mourao e gera o NDJSON para o Firestore
+    # baixa o bbox do centro de Campo Mourao e gera o NDJSON para o Supabase
     python tools/pipeline/export_trechos.py --out trechos.ndjson
 
     # por padrao cada segmento e cortado nos conectores, virando um lado de
@@ -10,13 +10,13 @@ Exemplos:
     python tools/pipeline/export_trechos.py --geojson cm.geojson \
         --nao-dividir-nos-conectores --out trechos.ndjson
 
-    # gera a semente de demonstracao (usada quando nao ha Firebase)
+    # gera a semente de demonstracao (usada quando nao ha backend)
     python tools/pipeline/export_trechos.py --geojson cm.geojson \
         --seed-dart lib/data/trechos_demo_gerado.dart
 
 Depois de gerar o NDJSON, semear o emulador:
 
-    python tools/pipeline/semear_firestore.py --arquivo trechos.ndjson
+    python tools/pipeline/semear_supabase.py --arquivo trechos.ndjson
 
 A release nunca fica fixa no codigo: e lida do catalogo STAC da Overture.
 """
@@ -139,7 +139,7 @@ def gerar_ndjson(trechos: list[Trecho], destino: Path) -> int:
 def gerar_semente_dart(
     trechos: list[Trecho], destino: Path, release: str | None, limite: int
 ) -> None:
-    """Escreve a semente usada no modo demonstracao (sem Firebase)."""
+    """Escreve a semente usada no modo demonstracao (sem backend)."""
     if not trechos:
         raise SystemExit("nada para semear: nenhum trecho gerado")
 
@@ -160,7 +160,7 @@ def gerar_semente_dart(
         "//",
         "// Trechos REAIS do Overture Maps (tema transporte) no centro de",
         f"// Campo Mourao/PR, release {release or 'desconhecida'}. Usados apenas no",
-        "// modo demonstracao (sem Firebase) e nos testes.",
+        "// modo demonstracao (sem backend) e nos testes.",
         "const List<Map<String, dynamic>> trechosDemoGerado = <Map<String, dynamic>>[",
     ]
     for trecho in ordenados:

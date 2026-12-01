@@ -1,65 +1,19 @@
 import 'package:achar_vagas_app/geo/geohash.dart';
-import 'package:achar_vagas_app/geo/geo_utils.dart';
 import 'package:achar_vagas_app/geo/trecho_id.dart';
-import 'package:achar_vagas_app/models/estado_trecho.dart';
+import 'package:achar_vagas_app/models/presenca.dart';
 import 'package:achar_vagas_app/models/relato.dart';
 import 'package:achar_vagas_app/services/relatos_repository.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:achar_vagas_app/services/trechos_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 
-/// consulta de relatos no firestore falso: janela, ordem e limite.
+/// Conversao das linhas do Supabase (issue #60) e regras da consulta que
+/// rodam no cliente. A ida e volta ao banco de verdade fica em
+/// `test_supabase/` (precisa do `supabase start`).
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   const ponto = LatLng(-24.0430793, -52.3772141);
   const idTrecho = 'gers:c1d70afe-a7de-4b73-a41c-e92526ab72f9';
-
-  /// a consulta mede o agora pelo relogio do aparelho.
   final agora = DateTime.now().toUtc();
-
-  late FakeFirebaseFirestore firestore;
-  late RelatosFirestore repositorio;
-
-  setUp(() {
-    firestore = FakeFirebaseFirestore();
-    repositorio = RelatosFirestore(firestore: firestore);
-  });
-
-  /// grava como o app grava, sem passar pelas regras.
-  Future<void> semear({
-    required DateTime criadoEm,
-    required String trecho,
-    LatLng local = ponto,
-    TipoRelato tipo = TipoRelato.vaga,
-    String? celula,
-    String id = '',
-  }) async {
-    final colecao = firestore.collection(RelatosFirestore.colecao);
-    final referencia = id.isEmpty ? colecao.doc() : colecao.doc(id);
-    await referencia.set(<String, dynamic>{
-      'uid': 'u1',
-      'trechoId': trecho,
-      'tipo': tipo.valor,
-      'geo': <String, dynamic>{
-        'geopoint': GeoPoint(local.latitude, local.longitude),
-        'geohash': geohashCodificar(
-          local.latitude,
-          local.longitude,
-          precisao: 9,
-        ),
-        'geohashConsulta': celula ??
-            geohashCodificar(
-              local.latitude,
-              local.longitude,
-              precisao: precisaoGeohashConsulta,
-            ),
-      },
-      'criadoEm': Timestamp.fromDate(criadoEm),
-      'expiraEm': Timestamp.fromDate(criadoEm.add(validadeRelatoPadrao)),
-    });
-  }
 
   test('inicioJanelaRelatos cobre a validade com a folga de relogio', () {
     expect(
@@ -68,115 +22,95 @@ void main() {
     );
   });
 
-  test('criar grava o geohash de consulta e o expiraEm do relato', () async {
-    final salvo = await repositorio.criar(
-      Relato.novo(
-        uid: 'u1',
-        trechoId: TrechoId.parse(idTrecho),
-        tipo: TipoRelato.vaga,
-        ponto: ponto,
+  group('relatoDaLinha', () {
+    Map<String, dynamic> linha({
+      Object? quantidade,
+      Object? precisao,
+    }) => <String, dynamic>{
+      'id': '0b7f6c2e-1a1b-4c3d-9e8f-0123456789ab',
+      'uid': '5f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b',
+      'trecho_id': idTrecho,
+      'tipo': 'lotado',
+      'lat': ponto.latitude,
+      'lng': ponto.longitude,
+      'geohash': geohashCodificar(ponto.latitude, ponto.longitude, precisao: 9),
+      'geohash_consulta': geohashCodificar(
+        ponto.latitude,
+        ponto.longitude,
+        precisao: precisaoGeohashConsulta,
       ),
-    );
+      'precisao_m': precisao,
+      'quantidade_vagas': quantidade,
+      // o PostgREST devolve timestamptz como texto ISO com fuso
+      'criado_em': '2026-12-01T18:30:00.123456+00:00',
+      'expira_em': '2026-12-01T18:50:00.123456+00:00',
+    };
 
-    final dados = (await firestore
-            .collection(RelatosFirestore.colecao)
-            .doc(salvo.id)
-            .get())
-        .data()!;
+    test('le todos os campos da tabela relatos', () {
+      final relato = relatoDaLinha(linha(quantidade: 3, precisao: 8));
 
-    expect(dados['uid'], 'u1');
-    expect(dados['trechoId'], idTrecho);
-    expect(dados['tipo'], 'vaga');
-    expect(
-      (dados['geo'] as Map<String, dynamic>)['geohashConsulta'],
-      hasLength(precisaoGeohashConsulta),
-    );
+      expect(relato.id, '0b7f6c2e-1a1b-4c3d-9e8f-0123456789ab');
+      expect(relato.uid, '5f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b');
+      expect(relato.trechoId, TrechoId.parse(idTrecho));
+      expect(relato.tipo, TipoRelato.lotado);
+      expect(relato.ponto, ponto);
+      expect(relato.geohash, hasLength(9));
+      expect(relato.geohashConsulta, hasLength(precisaoGeohashConsulta));
+      expect(relato.precisaoM, 8.0);
+      expect(relato.quantidadeVagas, 3);
+      expect(relato.criadoEm, DateTime.utc(2026, 12, 1, 18, 30, 0, 123, 456));
+      expect(relato.criadoEm.isUtc, isTrue);
+    });
 
-    // expiraEm e criadoEm mais a validade.
-    final criadoEm = dados['criadoEm'] as Timestamp;
-    final expiraEm = dados['expiraEm'] as Timestamp;
-    expect(
-      expiraEm.toDate().difference(criadoEm.toDate()).inSeconds,
-      closeTo(validadeRelatoPadrao.inSeconds, 1),
-    );
+    test('quantidade e precisao sao opcionais', () {
+      final relato = relatoDaLinha(linha());
+
+      expect(relato.quantidadeVagas, isNull);
+      expect(relato.precisaoM, isNull);
+    });
   });
 
-  test('limite cheio de relatos antigos nao esconde o relato novo', () async {
-    // 300 antigos do mesmo geohash: sem janela e ordem, tomariam o limite.
-    for (var i = 0; i < 300; i++) {
-      await semear(
-        criadoEm: agora.subtract(Duration(minutes: 30 + i)),
-        trecho: idTrecho,
-        id: 'antigo_$i',
-      );
-    }
-    await semear(
-      criadoEm: agora,
-      trecho: idTrecho,
-      tipo: TipoRelato.lotado,
-      id: 'novo',
-    );
+  test('trechoDaLinha le geometria em jsonb e o centroide', () {
+    final trecho = trechoDaLinha(<String, dynamic>{
+      'id': idTrecho,
+      'via': 'Rua São Paulo',
+      'classe': 'residential',
+      'municipio': 'Campo Mourão',
+      'uf': 'PR',
+      'geometria': <List<double>>[
+        <double>[-24.0430, -52.3780],
+        <double>[-24.0431, -52.3765],
+      ],
+      'centroide_lat': -24.04305,
+      'centroide_lng': -52.37725,
+      'geohash_consulta': '6gkzqb',
+      'release': '2026-08-19.0',
+      'atualizado_em': '2026-11-01T00:00:00+00:00',
+    });
 
-    final encontrados = await repositorio.buscarProximos(ponto, limite: 5);
-
-    expect(encontrados, hasLength(1));
-    expect(encontrados.single.id, 'novo');
-    expect(encontrados.single.tipo, TipoRelato.lotado);
-
-    // o trecho continua pintado pelo relato novo.
-    final estados = agregarPorTrecho(
-      encontrados,
-      agora: agora,
-      validade: validadeRelatoPadrao,
-    );
-    expect(estados[idTrecho]?.estado, EstadoTrecho.lotado);
+    expect(trecho.id.canonico, isTrue);
+    expect(trecho.rotulo, 'Rua São Paulo');
+    expect(trecho.geometria, hasLength(2));
+    expect(trecho.geometria.first, const LatLng(-24.0430, -52.3780));
+    expect(trecho.centroide, const LatLng(-24.04305, -52.37725));
+    expect(trecho.geohash, '6gkzqb');
+    expect(trecho.atualizadoEm, DateTime.utc(2026, 11, 1));
   });
 
-  test('relato fora da janela de validade nao volta da consulta', () async {
-    await semear(
-      criadoEm: agora.subtract(const Duration(minutes: 45)),
-      trecho: idTrecho,
-      id: 'vencido',
-    );
-    await semear(criadoEm: agora, trecho: idTrecho, id: 'valido');
+  test('presenca vai e volta pela linha da tabela presencas', () {
+    final presenca = Presenca.novo(uid: 'u1', ponto: ponto);
+    final linha = presenca.paraLinha();
 
-    final encontrados = await repositorio.buscarProximos(ponto);
+    // o horario e do servidor: o cliente nao manda atualizado_em
+    expect(linha.containsKey('atualizado_em'), isFalse);
 
-    expect(encontrados.map((relato) => relato.id), <String>['valido']);
-  });
-
-  test('a consulta devolve do mais recente para o mais antigo', () async {
-    await semear(
-      criadoEm: agora.subtract(const Duration(minutes: 10)),
-      trecho: idTrecho,
-      id: 'dez_minutos',
-    );
-    await semear(criadoEm: agora, trecho: idTrecho, id: 'agora');
-
-    final encontrados = await repositorio.buscarProximos(ponto);
-
-    expect(
-      encontrados.map((relato) => relato.id),
-      <String>['agora', 'dez_minutos'],
-    );
-  });
-
-  test('o filtro fino de distancia continua no cliente', () async {
-    // a celula cobre mais que o raio; quem descarta e o filtro do cliente.
-    final celula = geohashCodificar(
-      ponto.latitude,
-      ponto.longitude,
-      precisao: precisaoGeohashConsulta,
-    );
-    await semear(
-      criadoEm: agora,
-      trecho: idTrecho,
-      local: deslocarM(ponto, 400, 90),
-      celula: celula,
-    );
-
-    final encontrados = await repositorio.buscarProximos(ponto, raioM: 100);
-
-    expect(encontrados, isEmpty);
+    final lida = Presenca.daLinha(<String, dynamic>{
+      ...linha,
+      'atualizado_em': '2026-12-01T18:30:00+00:00',
+    });
+    expect(lida.uid, 'u1');
+    expect(lida.ponto, ponto);
+    expect(lida.geohashConsulta, presenca.geohashConsulta);
+    expect(lida.atualizadoEm, DateTime.utc(2026, 12, 1, 18, 30));
   });
 }

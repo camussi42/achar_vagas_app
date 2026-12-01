@@ -21,7 +21,7 @@ import 'package:latlong2/latlong.dart';
 import 'apoio/tiles_falsos.dart';
 
 /// tela do mapa (issues #3, #12, #13, #29 e #30) com repositorios em memoria,
-/// tiles falsos e posicao controlada: nada de rede, GPS real ou Firebase.
+/// tiles falsos e posicao controlada: nada de rede, GPS real ou Supabase.
 ///
 /// os fakes registram as chamadas de `abrirConfiguracoes*` (aviso de
 /// localizacao indisponivel) e falham de proposito para exercitar as faixas de
@@ -45,7 +45,7 @@ void main() {
         ],
       );
 
-  /// [usandoFirebase] e [motivo] controlam o aviso do topo do mapa (issue #29)
+  /// [usandoBackend] e [motivo] controlam o aviso do topo do mapa (issue #29)
   /// e os repositorios podem ser trocados por fakes que falham; [rota] e o
   /// duble do encaminhamento para o app de mapas (issue #27).
   AmbienteApp ambienteCom({
@@ -53,14 +53,14 @@ void main() {
     RelatosRepository? relatos,
     TrechosRepository? trechos,
     PresencasRepository? presencas,
-    bool usandoFirebase = false,
-    MotivoSemFirebase motivo = MotivoSemFirebase.naoConfigurado,
+    bool usandoBackend = false,
+    MotivoSemBackend motivo = MotivoSemBackend.naoConfigurado,
     RotaService rota = const RotaUrlLauncher(),
   }) =>
       AmbienteApp(
-        usandoFirebase: usandoFirebase,
+        usandoBackend: usandoBackend,
         uid: 'teste',
-        motivoSemFirebase: usandoFirebase ? null : motivo,
+        motivoSemBackend: usandoBackend ? null : motivo,
         localizacao: localizacao,
         relatos: relatos ?? RelatosMemoria(),
         trechos: trechos ?? TrechosMemoria(),
@@ -333,7 +333,7 @@ void main() {
       tester,
       ambienteCom(
         localizacao: const LocalizacaoFixa(centroCampoMourao),
-        motivo: MotivoSemFirebase.semConexao,
+        motivo: MotivoSemBackend.semConexao,
       ),
     );
 
@@ -343,13 +343,13 @@ void main() {
     expect(find.byKey(chaveFaixaSemDados), findsNothing);
   });
 
-  testWidgets('ambiente firebase nao mostra a faixa de demonstracao',
+  testWidgets('ambiente com backend nao mostra a faixa de demonstracao',
       (tester) async {
     await abrir(
       tester,
       ambienteCom(
         localizacao: const LocalizacaoFixa(centroCampoMourao),
-        usandoFirebase: true,
+        usandoBackend: true,
       ),
     );
 
@@ -363,7 +363,7 @@ void main() {
       tester,
       ambienteCom(
         localizacao: const LocalizacaoFixa(centroCampoMourao),
-        usandoFirebase: true,
+        usandoBackend: true,
         relatos: _RelatosQueFalham(),
       ),
     );
@@ -380,7 +380,7 @@ void main() {
       tester,
       ambienteCom(
         localizacao: const LocalizacaoFixa(centroCampoMourao),
-        usandoFirebase: true,
+        usandoBackend: true,
         trechos: _TrechosQueFalham(),
       ),
     );

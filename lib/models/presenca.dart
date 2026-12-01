@@ -6,7 +6,6 @@
 library;
 
 import 'package:achar_vagas_app/geo/geohash.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:latlong2/latlong.dart';
 
 /// Precisao do geohash de consulta para presenca (~1-2 km, suficiente para
@@ -28,17 +27,16 @@ class Presenca {
     required String uid,
     required LatLng ponto,
     DateTime? atualizadoEm,
-  }) =>
-      Presenca(
-        uid: uid,
-        ponto: ponto,
-        geohashConsulta: geohashCodificar(
-          ponto.latitude,
-          ponto.longitude,
-          precisao: precisaoGeohashPresenca,
-        ),
-        atualizadoEm: atualizadoEm ?? DateTime.now().toUtc(),
-      );
+  }) => Presenca(
+    uid: uid,
+    ponto: ponto,
+    geohashConsulta: geohashCodificar(
+      ponto.latitude,
+      ponto.longitude,
+      precisao: precisaoGeohashPresenca,
+    ),
+    atualizadoEm: atualizadoEm ?? DateTime.now().toUtc(),
+  );
 
   final String? id;
   final String uid;
@@ -50,28 +48,27 @@ class Presenca {
   bool validaEm(DateTime agora, Duration ttl) =>
       agora.difference(atualizadoEm) <= ttl;
 
-  Map<String, dynamic> toMap() => <String, dynamic>{
-        'uid': uid,
-        'geo': <String, dynamic>{
-          'geopoint': GeoPoint(ponto.latitude, ponto.longitude),
-          'geohashConsulta': geohashConsulta,
-        },
-        // Resolvido no servidor: as regras exigem atualizadoEm == request.time.
-        'atualizadoEm': FieldValue.serverTimestamp(),
-      };
+  /// Linha da tabela `presencas` no Supabase (issue #60). O `atualizado_em`
+  /// nao vai: o trigger do banco grava o horario do servidor.
+  Map<String, dynamic> paraLinha() => <String, dynamic>{
+    'uid': uid,
+    'lat': ponto.latitude,
+    'lng': ponto.longitude,
+    'geohash_consulta': geohashConsulta,
+  };
 
-  static Presenca fromMap(String id, Map<String, dynamic> map) {
-    final geo = map['geo'] as Map<String, dynamic>;
-    final ponto = geo['geopoint'] as GeoPoint;
-    final atualizadoEm = map['atualizadoEm'];
-
+  static Presenca daLinha(Map<String, dynamic> linha) {
+    final atualizadoEm = linha['atualizado_em'];
     return Presenca(
-      id: id,
-      uid: map['uid'] as String,
-      ponto: LatLng(ponto.latitude, ponto.longitude),
-      geohashConsulta: geo['geohashConsulta'] as String,
-      atualizadoEm: atualizadoEm is Timestamp
-          ? atualizadoEm.toDate()
+      id: linha['uid'] as String,
+      uid: linha['uid'] as String,
+      ponto: LatLng(
+        (linha['lat'] as num).toDouble(),
+        (linha['lng'] as num).toDouble(),
+      ),
+      geohashConsulta: linha['geohash_consulta'] as String,
+      atualizadoEm: atualizadoEm is String
+          ? DateTime.parse(atualizadoEm).toUtc()
           : DateTime.now().toUtc(),
     );
   }

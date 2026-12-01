@@ -1,5 +1,5 @@
 /// Geohash (base32) — a "grade" que usamos para consultas por proximidade no
-/// Firestore, que nao possui consulta espacial nativa.
+/// banco sem consulta espacial (filtro `in` nas celulas, sem PostGIS).
 ///
 /// Estrategia (padrao GeoFire): cada documento guarda o geohash do seu ponto;
 /// para procurar perto de [p], calculamos a cobertura de celulas que envolve o
@@ -12,7 +12,7 @@ import 'package:latlong2/latlong.dart';
 
 const String _base32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 
-/// Precisao do geohash usado como indice de consulta no Firestore (~1,2 km x
+/// Precisao do geohash usado como indice de consulta no banco (~1,2 km x
 /// 610 m). Fica gravado em cada documento para permitir `whereIn`.
 ///
 /// Mesmo valor da pipeline (`tools/pipeline/geohash.py`,
@@ -255,7 +255,7 @@ GeoHashVizinhanca geohashVizinhanca(String hash) {
 /// de [centro].
 ///
 /// A quantidade de celulas cresce com o raio; [maxCelulas] existe para evitar
-/// consultas grandes (`whereIn` do Firestore aceita no maximo 30 valores).
+/// consultas grandes (o filtro `in` vai na URL da requisicao: lista curta).
 List<String> geohashCobertura(
   LatLng centro,
   double raioM, {

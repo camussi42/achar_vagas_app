@@ -1,7 +1,7 @@
 /// Teste de widget: o mapa mostra os marcadores dos outros usuarios (issue #50).
 ///
 /// Usa um [AmbienteApp] com repositorios em memoria e posicao fixa, sem rede e
-/// sem Firebase.
+/// sem backend.
 library;
 
 import 'package:achar_vagas_app/ambiente.dart';
@@ -41,7 +41,7 @@ void main() {
       MaterialApp(
         home: TelaMapa(
           ambiente: AmbienteApp(
-            usandoFirebase: false,
+            usandoBackend: false,
             uid: uidProprio,
             localizacao: const LocalizacaoFixa(ponto),
             relatos: RelatosMemoria(),

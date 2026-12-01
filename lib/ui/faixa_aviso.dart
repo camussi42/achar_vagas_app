@@ -8,7 +8,7 @@ library;
 import 'package:achar_vagas_app/ambiente.dart';
 import 'package:flutter/material.dart';
 
-/// Chave da faixa que avisa o modo demonstracao (sem Firebase).
+/// Chave da faixa que avisa o modo demonstracao (sem backend).
 const Key chaveFaixaDemonstracao = Key('faixa-demonstracao');
 
 /// Chave da faixa que avisa falha de leitura dos relatos/trechos.
@@ -22,7 +22,7 @@ const Color corIconeFaixaAviso = Color(0xFF8D6E63);
 
 class FaixaAviso extends StatelessWidget {
   /// Faixa do modo demonstracao: [motivo] e o que o bootstrap registrou.
-  FaixaAviso.demonstracao({required MotivoSemFirebase motivo})
+  FaixaAviso.demonstracao({required MotivoSemBackend motivo})
       : this(
           key: chaveFaixaDemonstracao,
           icone: Icons.science_outlined,

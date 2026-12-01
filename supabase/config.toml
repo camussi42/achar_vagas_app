@@ -1,0 +1,18 @@
+# Supabase local (`supabase start`) para desenvolvimento e testes (issue #60).
+# So o que difere do padrao do CLI fica aqui.
+project_id = "achar-vagas"
+
+[api]
+port = 54321
+
+[db]
+port = 54322
+major_version = 17
+
+[studio]
+port = 54323
+
+[auth]
+site_url = "http://localhost:5000"
+# o app entra com login anonimo, como fazia no Firebase
+enable_anonymous_sign_ins = true

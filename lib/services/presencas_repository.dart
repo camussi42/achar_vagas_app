@@ -9,7 +9,7 @@ import 'dart:async';
 import 'package:achar_vagas_app/geo/geohash.dart';
 import 'package:achar_vagas_app/geo/geo_utils.dart';
 import 'package:achar_vagas_app/models/presenca.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:latlong2/latlong.dart';
 
 /// Raio (m) da consulta de presenças próximas.
@@ -47,24 +47,26 @@ abstract class PresencasRepository {
   });
 }
 
-/// Implementação no Firestore.
-class PresencasFirestore implements PresencasRepository {
-  PresencasFirestore({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+/// Implementacao no Supabase (issue #60): tabela `presencas`, uma linha por
+/// usuario. As politicas de RLS so deixam cada um gravar/apagar a propria.
+class PresencasSupabase implements PresencasRepository {
+  PresencasSupabase({SupabaseClient? cliente})
+    : _cliente = cliente ?? Supabase.instance.client;
 
-  static const String colecao = 'presenca';
+  static const String tabela = 'presencas';
 
-  final FirebaseFirestore _firestore;
+  final SupabaseClient _cliente;
 
-  /// Última posição gravada (para throttle).
+  /// Ultima posicao gravada (para throttle).
   LatLng? _ultimaPosicao;
-  /// Último horário de gravação (para throttle).
+
+  /// Ultimo horario de gravacao (para throttle).
   DateTime? _ultimaGravacao;
 
   @override
   Future<void> atualizar(Presenca presenca) async {
-    // Throttle: só grava se andar passoAtualizacaoPresencaM ou passou
-    // throttttePresencaMinimo desde a última gravação.
+    // Throttle: so grava se andar passoAtualizacaoPresencaM ou passou
+    // throttttePresencaMinimo desde a ultima gravacao.
     final agora = DateTime.now().toUtc();
     if (_ultimaPosicao != null && _ultimaGravacao != null) {
       final moveu =
@@ -77,15 +79,12 @@ class PresencasFirestore implements PresencasRepository {
     _ultimaPosicao = presenca.ponto;
     _ultimaGravacao = agora;
 
-    await _firestore.collection(colecao).doc(presenca.uid).set(
-      presenca.toMap(),
-      SetOptions(merge: true),
-    );
+    await _cliente.from(tabela).upsert(presenca.paraLinha());
   }
 
   @override
   Future<void> remover(String uid) async {
-    await _firestore.collection(colecao).doc(uid).delete();
+    await _cliente.from(tabela).delete().eq('uid', uid);
     _ultimaPosicao = null;
     _ultimaGravacao = null;
   }
@@ -96,12 +95,13 @@ class PresencasFirestore implements PresencasRepository {
     double raioM = raioPresencaPadraoM,
     int limite = 100,
   }) async {
-    final snapshot = await _consulta(centro, raioM, limite).get();
-    return _filtrar(
-      snapshot.docs.map((doc) => Presenca.fromMap(doc.id, doc.data())),
-      centro,
-      raioM,
-    );
+    final linhas = await _cliente
+        .from(tabela)
+        .select()
+        .inFilter('geohash_consulta', _celulas(centro, raioM))
+        .order('atualizado_em', ascending: false)
+        .limit(limite);
+    return _filtrar(linhas.map(Presenca.daLinha), centro, raioM);
   }
 
   @override
@@ -109,30 +109,16 @@ class PresencasFirestore implements PresencasRepository {
     LatLng centro, {
     double raioM = raioPresencaPadraoM,
     int limite = 100,
-  }) =>
-      _consulta(centro, raioM, limite).snapshots().map(
-            (snapshot) => _filtrar(
-              snapshot.docs.map((doc) => Presenca.fromMap(doc.id, doc.data())),
-              centro,
-              raioM,
-            ),
-          );
+  }) => _cliente
+      .from(tabela)
+      .stream(primaryKey: <String>['uid'])
+      .inFilter('geohash_consulta', _celulas(centro, raioM))
+      .order('atualizado_em')
+      .limit(limite)
+      .map((linhas) => _filtrar(linhas.map(Presenca.daLinha), centro, raioM));
 
-  Query<Map<String, dynamic>> _consulta(
-    LatLng centro,
-    double raioM,
-    int limite,
-  ) {
-    final celulas = geohashCobertura(
-      centro,
-      raioM,
-      precisao: precisaoGeohashPresenca,
-    );
-    return _firestore
-        .collection(colecao)
-        .where('geo.geohashConsulta', whereIn: celulas)
-        .limit(limite);
-  }
+  List<String> _celulas(LatLng centro, double raioM) =>
+      geohashCobertura(centro, raioM, precisao: precisaoGeohashPresenca);
 }
 
 /// Versão em memória: usada no modo demonstração e nos testes.
@@ -157,8 +143,7 @@ class PresencasMemoria implements PresencasRepository {
     LatLng centro, {
     double raioM = raioPresencaPadraoM,
     int limite = 100,
-  }) async =>
-      _proximas(centro, raioM, limite);
+  }) async => _proximas(centro, raioM, limite);
 
   @override
   Stream<List<Presenca>> observarProximas(
@@ -171,10 +156,11 @@ class PresencasMemoria implements PresencasRepository {
   }
 
   List<Presenca> _proximas(LatLng centro, double raioM, int limite) {
-    final encontrados = _presencas.values
-        .where((p) => distanciaM(p.ponto, centro) <= raioM)
-        .toList()
-      ..sort((a, b) => b.atualizadoEm.compareTo(a.atualizadoEm));
+    final encontrados =
+        _presencas.values
+            .where((p) => distanciaM(p.ponto, centro) <= raioM)
+            .toList()
+          ..sort((a, b) => b.atualizadoEm.compareTo(a.atualizadoEm));
     return encontrados.take(limite).toList(growable: false);
   }
 
@@ -190,9 +176,8 @@ List<Presenca> _filtrar(
   LatLng centro,
   double raioM,
 ) {
-  final encontrados = presencas
-      .where((p) => distanciaM(p.ponto, centro) <= raioM)
-      .toList()
-    ..sort((a, b) => b.atualizadoEm.compareTo(a.atualizadoEm));
+  final encontrados =
+      presencas.where((p) => distanciaM(p.ponto, centro) <= raioM).toList()
+        ..sort((a, b) => b.atualizadoEm.compareTo(a.atualizadoEm));
   return encontrados;
 }
