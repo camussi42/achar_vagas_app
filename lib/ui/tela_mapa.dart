@@ -90,6 +90,9 @@ class _TelaMapaState extends State<TelaMapa> {
   Timer? _relogio;
   Timer? _timerPresenca;
 
+  /// Espera o mapa parar de se mexer antes de recarregar a regiao.
+  Timer? _timerRecarga;
+
   bool _mapaPronto = false;
   LatLng? _centroPendente;
   double? _zoomPendente;
@@ -117,13 +120,11 @@ class _TelaMapaState extends State<TelaMapa> {
     // #3: na abertura a falha e silenciosa (mapa ja abre em campo mourao) e o
     // aviso com correcao fica so para o botao de localizacao.
     unawaited(_irParaUsuario(inicial: true));
+    // A posicao acompanhada so move o marcador; relatos, trechos e presencas
+    // seguem a area que o mapa mostra (_aoMoverMapa).
     _inscricaoPosicao = widget.ambiente.localizacao.acompanhar().listen((ponto) {
       if (!mounted) return;
       setState(() => _posicaoUsuario = ponto);
-      // Issue #50: quando o usuário se move o suficiente, reconsulta presenças.
-      if (distanciaM(_centroConsulta, ponto) >= passoRecargaMapaM) {
-        _observarPresencas(ponto);
-      }
     });
     // Sem evento novo, um relato vence sozinho depois de 20 min: o tique
     // recalcula as cores para o trecho voltar ao neutro.
@@ -142,6 +143,7 @@ class _TelaMapaState extends State<TelaMapa> {
   void dispose() {
     _relogio?.cancel();
     _timerPresenca?.cancel();
+    _timerRecarga?.cancel();
     _inscricaoRelatos?.cancel();
     _inscricaoPresencas?.cancel();
     _inscricaoPosicao?.cancel();
@@ -210,11 +212,25 @@ class _TelaMapaState extends State<TelaMapa> {
     );
   }
 
-  /// Troca o centro de consulta quando o usuario se move o suficiente.
+  /// Troca o centro de consulta quando a area mostrada muda o suficiente.
+  ///
+  /// Relatos, trechos e presencas sao buscados num raio em volta de
+  /// [_centroConsulta]; sem trocar o centro, uma rua a mais de ~1 km de onde o
+  /// mapa abriu nunca era pintada, mesmo com relato.
   void _recentralizar(LatLng centro) {
     if (distanciaM(_centroConsulta, centro) < passoRecargaMapaM) return;
     _observarRelatos(centro);
+    _observarPresencas(centro);
     unawaited(_carregarTrechos(centro));
+  }
+
+  /// O mapa mudou de lugar (arrastado, zoom, botao de localizacao): quando ele
+  /// para, recarrega a regiao do centro da tela.
+  void _aoMoverMapa(MapCamera camera, bool _) {
+    _timerRecarga?.cancel();
+    _timerRecarga = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) _recentralizar(camera.center);
+    });
   }
 
   /// Busca os trechos canonicos que fornecem geometria e nome de via.
@@ -435,6 +451,7 @@ class _TelaMapaState extends State<TelaMapa> {
 
       if (!mounted) return;
       setState(() => _posicaoUsuario = posicao);
+      _mostrarPontoDoRelato(posicao);
       _avisar('${tipo.rotulo} registrado em ${_rotuloTrecho(trecho)}');
     } catch (_) {
       // Politicas do banco, rede ou base fora do ar: o usuario precisa saber.
@@ -442,6 +459,18 @@ class _TelaMapaState extends State<TelaMapa> {
     } finally {
       if (mounted) setState(() => _gravando = false);
     }
+  }
+
+  /// Depois do relato, o mapa precisa mostrar onde ele caiu: se o ponto esta
+  /// fora da tela, leva o mapa ate ele (e a regiao recarrega pelo _aoMoverMapa);
+  /// se a tela ja mostra o ponto, so garante que a regiao dele esta carregada.
+  void _mostrarPontoDoRelato(LatLng posicao) {
+    if (_mapaPronto &&
+        !_controlador.camera.visibleBounds.contains(posicao)) {
+      _mover(posicao, zoomUsuarioMapa);
+      return;
+    }
+    _recentralizar(posicao);
   }
 
   String _rotuloTrecho(Trecho trecho) => trecho.canonico
@@ -620,6 +649,7 @@ class _TelaMapaState extends State<TelaMapa> {
                     minZoom: zoomMinimoMapa,
                     maxZoom: zoomMaximoMapa,
                     onMapReady: _aoFicarPronto,
+                    onPositionChanged: _aoMoverMapa,
                     // Rotacao desligada: o app e de estacionamento, girar o mapa
                     // so atrapalha a leitura das vias.
                     interactionOptions: const InteractionOptions(
