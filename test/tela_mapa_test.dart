@@ -65,6 +65,7 @@ void main() {
         relatos: relatos ?? RelatosMemoria(),
         trechos: trechos ?? TrechosMemoria(),
         presencas: presencas ?? PresencasMemoria(),
+        rota: rota,
       );
 
   Future<void> abrir(WidgetTester tester, AmbienteApp ambiente) async {
@@ -260,6 +261,10 @@ void main() {
 
     await tester.tap(find.widgetWithText(FilledButton, 'Tem vaga'));
     await tester.pump();
+    // #58: a pergunta de quantidade de vagas abre antes de gravar; responde 4.
+    await tester.enterText(find.byType(TextField), '4');
+    await tester.tap(find.widgetWithText(FilledButton, 'Salvar'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
 
     expect(relatos.todos, hasLength(1));
@@ -270,6 +275,7 @@ void main() {
     expect(relato.trechoId, TrechoId.overture(uuid));
     expect(relato.trechoId.canonico, isTrue);
     expect(relato.geohash, hasLength(9));
+    expect(relato.quantidadeVagas, 4);
     expect(find.textContaining('Rua São Paulo'), findsOneWidget);
   });
 
@@ -286,11 +292,15 @@ void main() {
 
     await tester.tap(find.widgetWithText(FilledButton, 'Lotado'));
     await tester.pump();
+    // #58: "Pular" grava o relato sem quantidade de vagas.
+    await tester.tap(find.widgetWithText(TextButton, 'Pular'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 150));
 
     expect(relatos.todos, hasLength(1));
     final relato = relatos.todos.single;
     expect(relato.tipo, TipoRelato.lotado);
+    expect(relato.quantidadeVagas, isNull);
     expect(relato.trechoId.canonico, isFalse);
     expect(relato.trechoId.geohash, isNotNull);
     expect(find.textContaining('área aproximada'), findsOneWidget);

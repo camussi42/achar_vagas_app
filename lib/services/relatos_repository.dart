@@ -164,6 +164,7 @@ class RelatosMemoria implements RelatosRepository {
       geohash: relato.geohash,
       geohashConsulta: relato.geohashConsulta,
       precisaoM: relato.precisaoM,
+      quantidadeVagas: relato.quantidadeVagas,
       criadoEm: relato.criadoEm,
     );
     _relatos.add(salvo);
