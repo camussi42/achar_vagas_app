@@ -15,8 +15,8 @@ import 'package:latlong2/latlong.dart';
 class ResolverOverture implements TrechoResolver {
   const ResolverOverture(
     this._trechos, {
-    this.raioBuscaM = 150,
-    this.toleranciaM = 60,
+    this.raioBuscaM = 300,
+    this.toleranciaM = 100,
   });
 
   final TrechosRepository _trechos;
@@ -27,7 +27,7 @@ class ResolverOverture implements TrechoResolver {
   /// Distancia maxima, em metros, entre o ponto e a linha do trecho para
   /// considera-lo "o trecho onde o usuario esta".
   ///
-  /// 60 m cobre com folga a imprecisao urbana de GPS e a distancia do eixo da
+  /// 100 m cobre com folga a imprecisao urbana de GPS e a distancia do eixo da
   /// via ate a calcada, sem "pular" para a rua paralela seguinte.
   final double toleranciaM;
 
@@ -36,9 +36,13 @@ class ResolverOverture implements TrechoResolver {
 
   @override
   Future<Trecho?> resolver(LatLng ponto) async {
+    // Armadilha #56: o Supabase devolve ate `limite` candidatos SEM ordenar
+    // por distancia. Com raioBuscaM = 300 m cabem mais de 40 trechos na busca,
+    // entao o mais próximo pode ficar de fora do limite padrao (40).
     final candidatos = await _trechos.candidatosProximos(
       ponto,
       raioM: raioBuscaM,
+      limite: 200,
     );
 
     Trecho? melhor;
