@@ -30,6 +30,7 @@ import 'package:achar_vagas_app/models/estado_trecho.dart';
 import 'package:achar_vagas_app/models/presenca.dart';
 import 'package:achar_vagas_app/models/relato.dart';
 import 'package:achar_vagas_app/models/trecho.dart';
+import 'package:achar_vagas_app/geo/trecho_id.dart';
 import 'package:achar_vagas_app/services/localizacao.dart';
 import 'package:achar_vagas_app/services/presencas_repository.dart';
 import 'package:achar_vagas_app/ui/botoes_relato.dart';
@@ -39,6 +40,7 @@ import 'package:achar_vagas_app/ui/faixa_aviso.dart';
 import 'package:achar_vagas_app/ui/legenda_estado.dart';
 import 'package:achar_vagas_app/ui/paleta_estado.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -61,6 +63,12 @@ const Key chaveAbrirConfiguracoes = Key('abrir-configuracoes');
 /// "Tem vaga". Em "Lotado" nao ha vaga, e "Estou saindo" libera a do proprio
 /// usuario.
 bool perguntaQuantidadeVagas(TipoRelato tipo) => tipo == TipoRelato.vaga;
+
+/// Conta os relatos válidos da janela que o mapa já carregou para o [trecho]
+/// informado. Só pede a quantidade de vagas nos 3 primeiros relatos de cada
+/// trecho (issue #57): a partir do quarto, o relato é gravado sem diálogo.
+bool deveperguntarVagas(Iterable<Relato> relatos, TrechoId trecho) =>
+    relatos.where((r) => r.trechoId == trecho).length < 3;
 
 class TelaMapa extends StatefulWidget {
   const TelaMapa({super.key, required this.ambiente, this.tileProvider});
@@ -367,6 +375,9 @@ class _TelaMapaState extends State<TelaMapa> {
             TextField(
               controller: controlador,
               keyboardType: TextInputType.number,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+              ],
               decoration: const InputDecoration(
                 labelText: 'Quantidade de vagas',
                 border: OutlineInputBorder(),
@@ -432,9 +443,12 @@ class _TelaMapaState extends State<TelaMapa> {
         return;
       }
 
+      // #57: só pede a quantidade de vagas nos 3 primeiros relatos do trecho;
+      // a partir do quarto, grava direto sem diálogo.
       // #58: pede a quantidade de vagas antes de gravar o relato, mas so em
       // "Tem vaga": em "Lotado" e "Estou saindo" a pergunta nao faz sentido.
-      final quantidadeVagas = perguntaQuantidadeVagas(tipo)
+      final quantidadeVagas = perguntaQuantidadeVagas(tipo) &&
+              deveperguntarVagas(_relatos, trecho.id)
           ? await _pedirQuantidadeVagas()
           : null;
       if (!mounted) return;

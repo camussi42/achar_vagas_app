@@ -384,6 +384,66 @@ void main() {
     expect(find.textContaining('área aproximada'), findsOneWidget);
   });
 
+  testWidgets('trecho com 3 relatos: nao pede quantidade de vagas e grava null', (tester) async {
+    final relatos = RelatosMemoria();
+    for (var i = 0; i < 3; i++) {
+      await relatos.criar(
+        relatoDeTeste(TrechoId.overture(uuid), TipoRelato.vaga),
+      );
+    }
+    await abrir(
+      tester,
+      ambienteCom(
+        localizacao: const LocalizacaoFixa(pontoFixo),
+        relatos: relatos,
+        trechos: TrechosMemoria(<Trecho>[trechoDeTeste(pontoFixo)]),
+      ),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Tem vaga'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // nao abre o dialogo de quantidade: ja sao 3 relatos neste trecho
+    expect(find.text('Quantas vagas você vê?'), findsNothing);
+    expect(relatos.todos, hasLength(4));
+    final ultimo = relatos.todos.last;
+    expect(ultimo.tipo, TipoRelato.vaga);
+    expect(ultimo.quantidadeVagas, isNull);
+  });
+
+  testWidgets('trecho com 2 relatos: pede quantidade de vagas', (tester) async {
+    final relatos = RelatosMemoria();
+    for (var i = 0; i < 2; i++) {
+      await relatos.criar(
+        relatoDeTeste(TrechoId.overture(uuid), TipoRelato.vaga),
+      );
+    }
+    await abrir(
+      tester,
+      ambienteCom(
+        localizacao: const LocalizacaoFixa(pontoFixo),
+        relatos: relatos,
+        trechos: TrechosMemoria(<Trecho>[trechoDeTeste(pontoFixo)]),
+      ),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Tem vaga'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(find.text('Quantas vagas você vê?'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '4');
+    await tester.tap(find.widgetWithText(FilledButton, 'Salvar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(relatos.todos, hasLength(3));
+    final ultimo = relatos.todos.last;
+    expect(ultimo.tipo, TipoRelato.vaga);
+    expect(ultimo.quantidadeVagas, 4);
+  });
+
   testWidgets('"Estou saindo" tambem grava sem perguntar as vagas',
       (tester) async {
     final relatos = RelatosMemoria();
@@ -410,6 +470,39 @@ void main() {
     expect(perguntaQuantidadeVagas(TipoRelato.vaga), isTrue);
     expect(perguntaQuantidadeVagas(TipoRelato.lotado), isFalse);
     expect(perguntaQuantidadeVagas(TipoRelato.saindo), isFalse);
+  });
+
+  test('deveperguntarVagas: so nos 3 primeiros relatos do trecho', () {
+    final id = TrechoId.overture(uuid);
+    final outroId = TrechoId.overture('11111111-1111-1111-1111-111111111111');
+
+    Relato relato(TrechoId trecho) => relatoDeTeste(trecho, TipoRelato.vaga);
+
+    // 0 relatos: pede
+    expect(deveperguntarVagas(<Relato>[], id), isTrue);
+    // 2 relatos: pede
+    expect(deveperguntarVagas(<Relato>[relato(id), relato(id)], id), isTrue);
+    // 3 relatos: nao pede mais
+    expect(
+      deveperguntarVagas(<Relato>[relato(id), relato(id), relato(id)], id),
+      isFalse,
+    );
+    // 5 relatos: nao pede
+    expect(
+      deveperguntarVagas(
+        <Relato>[relato(id), relato(id), relato(id), relato(id), relato(id)],
+        id,
+      ),
+      isFalse,
+    );
+    // relatos de outro trecho nao contam
+    expect(
+      deveperguntarVagas(
+        <Relato>[relato(outroId), relato(outroId), relato(outroId)],
+        id,
+      ),
+      isTrue,
+    );
   });
 
   testWidgets('o botao de localizacao pede a posicao e centraliza no usuario',
