@@ -12,6 +12,22 @@ import 'package:latlong2/latlong.dart';
 /// agrupar usuarios na mesma regiao sem expor a posicao exata).
 const int precisaoGeohashPresenca = 5;
 
+/// Casas decimais da posicao gravada na presenca: 3 casas sao ~100 m.
+///
+/// Os outros usuarios veem que ha alguem no quarteirao, mas nao o ponto exato
+/// da pessoa (privacidade/LGPD, issue #70). A propria bolinha do usuario
+/// continua exata: ela vem do GPS, nao da tabela `presencas`.
+const int casasDecimaisPresenca = 3;
+
+/// Arredonda uma latitude ou longitude para [casasDecimaisPresenca] casas.
+///
+/// Multiplica por 1000, arredonda para o inteiro mais proximo e divide de
+/// volta: -24.0438380 -> -24043.838 -> -24044 -> -24.044.
+double arredondarPosicao(double valor) {
+  const fator = 1000; // 10 elevado a casasDecimaisPresenca
+  return (valor * fator).round() / fator;
+}
+
 /// Registro de presenca de um usuario.
 class Presenca {
   const Presenca({
@@ -50,10 +66,13 @@ class Presenca {
 
   /// Linha da tabela `presencas` no Supabase (issue #60). O `atualizado_em`
   /// nao vai: o trigger do banco grava o horario do servidor.
+  ///
+  /// A posicao vai arredondada (~100 m, issue #70): e o unico ponto em que ela
+  /// sai do aparelho para o banco, entao o ponto exato nunca chega aos outros.
   Map<String, dynamic> paraLinha() => <String, dynamic>{
     'uid': uid,
-    'lat': ponto.latitude,
-    'lng': ponto.longitude,
+    'lat': arredondarPosicao(ponto.latitude),
+    'lng': arredondarPosicao(ponto.longitude),
     'geohash_consulta': geohashConsulta,
   };
 

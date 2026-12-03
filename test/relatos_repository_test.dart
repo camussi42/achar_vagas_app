@@ -1,3 +1,4 @@
+import 'package:achar_vagas_app/geo/geo_utils.dart';
 import 'package:achar_vagas_app/geo/geohash.dart';
 import 'package:achar_vagas_app/geo/trecho_id.dart';
 import 'package:achar_vagas_app/models/presenca.dart';
@@ -109,8 +110,49 @@ void main() {
       'atualizado_em': '2026-12-01T18:30:00+00:00',
     });
     expect(lida.uid, 'u1');
-    expect(lida.ponto, ponto);
+    // volta arredondada: o banco so guarda a posicao aproximada (issue #70)
+    expect(lida.ponto, const LatLng(-24.043, -52.377));
     expect(lida.geohashConsulta, presenca.geohashConsulta);
     expect(lida.atualizadoEm, DateTime.utc(2026, 12, 1, 18, 30));
+  });
+
+  group('privacidade da presenca (issue #70)', () {
+    test('arredondarPosicao deixa 3 casas decimais', () {
+      expect(arredondarPosicao(-24.0438380), -24.044);
+      expect(arredondarPosicao(-52.3756425), -52.376);
+      expect(arredondarPosicao(-24.0434999), -24.043);
+      expect(arredondarPosicao(-24.0435001), -24.044);
+      expect(arredondarPosicao(0.0), 0.0);
+      expect(arredondarPosicao(-24.043), -24.043);
+    });
+
+    test('a linha gravada no banco nunca leva a posicao exata', () {
+      const exato = LatLng(-24.0438380, -52.3756425);
+      final linha = Presenca.novo(uid: 'u1', ponto: exato).paraLinha();
+
+      expect(linha['lat'], -24.044);
+      expect(linha['lng'], -52.376);
+      // no maximo 3 casas: multiplicando por 1000 sobra um inteiro
+      for (final valor in <double>[linha['lat'] as double, linha['lng'] as double]) {
+        final vezes1000 = valor * 1000;
+        expect((vezes1000 - vezes1000.round()).abs(), lessThan(1e-6));
+      }
+    });
+
+    test('o arredondamento fica a no maximo ~80 m do ponto real', () {
+      const exato = LatLng(-24.0438380, -52.3756425);
+      final linha = Presenca.novo(uid: 'u1', ponto: exato).paraLinha();
+      final gravado = LatLng(linha['lat'] as double, linha['lng'] as double);
+
+      // longe o bastante para esconder o ponto, perto o bastante para o
+      // marcador continuar no quarteirao certo
+      expect(distanciaM(exato, gravado), greaterThan(0));
+      expect(distanciaM(exato, gravado), lessThan(80));
+    });
+
+    test('a propria presenca em memoria continua com o ponto exato', () {
+      const exato = LatLng(-24.0438380, -52.3756425);
+      expect(Presenca.novo(uid: 'u1', ponto: exato).ponto, exato);
+    });
   });
 }
