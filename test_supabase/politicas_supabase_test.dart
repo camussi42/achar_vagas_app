@@ -447,7 +447,29 @@ void main() {
           .select('lat')
           .eq('uid', uidDono)
           .single();
-      expect(linha['lat'], ponto.latitude);
+      // continua a do dono (o intruso nao trocou), ja arredondada (issue #70)
+      expect(linha['lat'], arredondarPosicao(ponto.latitude));
+    });
+
+    test('o banco guarda a presenca so com a posicao aproximada', () async {
+      final cliente = await clienteAnonimo();
+      final uid = cliente.auth.currentUser!.id;
+      // ponto com 7 casas decimais, como vem do GPS
+      final exato = LatLng(
+        pontoNovo().latitude + 0.0001234,
+        base.longitude + 0.0004321,
+      );
+      await PresencasSupabase(cliente: cliente)
+          .atualizar(Presenca.novo(uid: uid, ponto: exato));
+
+      final linha = await admin
+          .from('presencas')
+          .select('lat, lng')
+          .eq('uid', uid)
+          .single();
+      expect(linha['lat'], arredondarPosicao(exato.latitude));
+      expect(linha['lng'], arredondarPosicao(exato.longitude));
+      expect(linha['lat'], isNot(exato.latitude));
     });
   });
 }
